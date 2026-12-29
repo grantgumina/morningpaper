@@ -5,10 +5,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log"
 	"net"
+	"net/http"
 	"net/url"
+	"os"
+	"regexp"
 	"strings"
+	"sync"
 	"time"
+
+	"golang.org/x/net/html"
 
 	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/launcher"
@@ -30,90 +38,230 @@ func gone(err error) bool {
 	return errors.As(err, &d) && d.IsNotFound
 }
 
-// archiveToday uses a headless browser to submit a URL to archive.today.
-// This bypasses the JavaScript challenges and cookie checks that block raw HTTP requests.
-func archiveToday(ctx context.Context, targetURL string) (string, error) {
-	// 1. Launch Browser
+// archiveSites are the hosts archive.today answers on. A submission that ends
+// anywhere else (the form's own page, a block page) produced no snapshot.
+var archiveSites = []string{"archive.today", "archive.ph", "archive.is", "archive.li", "archive.vn", "archive.md", "archive.fo", "archive.cx", "archive.gg", "archive.je", "archive.lu", "archive.do", "archive.ro", "archive.by", "archive.pm", "archive.icu", "archive.boo", "archive.foo"}
+
+func archivedURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	host := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+	for _, s := range archiveSites {
+		if host == s {
+			return true
+		}
+	}
+	return false
+}
+
+// looksArchived reports whether addr is a copy served by an archiving site,
+// either archive.today or the Wayback Machine.
+func looksArchived(addr string) bool {
+	u, err := url.Parse(addr)
+	if err != nil {
+		return false
+	}
+	host := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+	return archivedURL(addr) || host == "web.archive.org" || host == "archive.org"
+}
+
+// browser is one headless Chromium shared by all submissions of a run: starting
+// it takes seconds, and archive.today rate-limits clients that reconnect cold.
+var browser struct {
+	sync.Mutex
+	b   *rod.Browser
+	err error
+	done bool
+}
+
+func getBrowser() (*rod.Browser, error) {
+	browser.Lock()
+	defer browser.Unlock()
+	if browser.b != nil && !browser.done {
+		return browser.b, nil
+	}
+	if browser.err != nil && !browser.done {
+		return nil, browser.err
+	}
 	l := launcher.New().
-		Bin("/usr/bin/chromium").
+		Bin(browserBin()).
 		Headless(true).
 		Set("no-sandbox").
 		Set("disable-gpu").
 		Set("disable-dev-shm-usage").
 		Set("disable-setuid-sandbox")
-
 	u, err := l.Launch()
 	if err != nil {
-		return "", fmt.Errorf("launching browser: %w", err)
+		browser.err = fmt.Errorf("launching browser: %w", err)
+		return nil, browser.err
 	}
+	b := rod.New().ControlURL(u).NoDefaultTimeout(60 * time.Second)
+	if err := b.Connect(); err != nil {
+		browser.err = fmt.Errorf("connecting to browser: %w", err)
+		return nil, browser.err
+	}
+	browser.b, browser.err = b, nil
+	log.Printf("headless browser ready for archive.today")
+	return b, nil
+}
 
-	browser := rod.New().ControlURL(u).MustConnect()
-	defer browser.MustClose()
+func browserBin() string {
+	for _, p := range []string{"/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome"} {
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return launcher.Detect()
+}
 
-	// 2. Create a Page with a Timeout
-	page, err := browser.Page(proto.TargetCreateTarget{})
+// stopBrowser closes the shared browser at the end of a run.
+func stopBrowser() {
+	browser.Lock()
+	defer browser.Unlock()
+	browser.done = true
+	if browser.b != nil {
+		browser.b.MustClose()
+		browser.b = nil
+	}
+}
+
+// blocked reports whether the page is archive.today's or the site's own refusal,
+// in which case there is nothing to read and the next headline should be tried
+// instead of waiting out the retry loop.
+var blockedWords = regexp.MustCompile(`(?i)\b(captcha|cloudflare|access denied|are you a robot|too many requests|rate.?limit|temporarily blocked|unusual traffic)\b`)
+
+func blocked(pageHTML string) bool { return blockedWords.MatchString(pageHTML) }
+
+// archiveToday submits targetURL to archive.today and returns the address of
+// the snapshot. The result page arrives while the capture is still running, so
+// it is reloaded until archive.today stops redirecting; reading it too early is
+// what used to fetch the archive's stub page instead of the article.
+func archiveToday(ctx context.Context, targetURL string) (string, error) {
+	b, err := getBrowser()
+	if err != nil {
+		return "", err
+	}
+	page, err := b.Page(proto.TargetCreateTarget{})
 	if err != nil {
 		return "", fmt.Errorf("creating page: %w", err)
 	}
+	defer page.Close()
+	page = page.Timeout(60 * time.Second)
 
-	page = page.Timeout(30 * time.Second)
-
-	// 3. Navigate to archive.today
-	if err := page.Navigate("https://archive.today"); err != nil {
-		return "", fmt.Errorf("navigating to archive.today: %w", err)
+	form := "https://archive.ph/newest/" + url.QueryEscape(targetURL)
+	if err := page.Navigate(form); err != nil {
+		return "", fmt.Errorf("opening archive.today: %w", err)
+	}
+	if err := page.WaitDOMStable(time.Second, 15*time.Second); err != nil {
+		return "", fmt.Errorf("waiting for archive.today: %w", err)
+	}
+	body, _ := page.HTML()
+	if blocked(body) {
+		return "", errors.New("archive.today blocked the request (CAPTCHA/Cloudflare protection)")
+	}
+	if u := page.MustInfo().URL; archivedURL(u) && u != form {
+		// archive.today already has a copy; it redirected straight to it.
+		return u, nil
 	}
 
-	// WaitStable now requires a duration argument
-	if err := page.WaitStable(time.Second); err != nil {
-		return "", fmt.Errorf("waiting for page stability: %w", err)
-	}
-
-	// 4. Fill the Form
-	input, err := page.Element("input[name=url]")
-	if err != nil {
-		return "", fmt.Errorf("could not find URL input: %w", err)
-	}
-
-	input.MustInput("")
-	if err := input.Input(targetURL); err != nil {
-		return "", fmt.Errorf("inputting URL: %w", err)
-	}
-
-	// 5. Submit the Form
-	submit, err := page.Element("input[type=submit]")
-	if err != nil {
-		submit, err = page.Element("button[type=submit]")
-		if err != nil {
-			return "", fmt.Errorf("could not find submit button: %w", err)
+	// Ask for a new copy through the same form the site shows, so its cookies
+	// and JavaScript challenge apply.
+	if in, err := page.Element("input[name=url]"); err == nil {
+		in.MustSelectAll().MustInput(targetURL)
+		if btn, err := page.Element("button[type=submit], input[type=submit]"); err == nil {
+			if err := btn.Click(proto.InputMouseButtonLeft, 1); err != nil {
+				return "", fmt.Errorf("clicking submit: %w", err)
+			}
+		} else if err := in.Submit(); err != nil {
+			return "", fmt.Errorf("submitting the form: %w", err)
+		}
+	} else {
+		submit := "https://archive.ph/submit/?url=" + url.QueryEscape(targetURL)
+		if err := page.Navigate(submit); err != nil {
+			return "", fmt.Errorf("submitting to archive.today: %w", err)
 		}
 	}
 
-	// WaitNavigation requires the event name and returns a func to call *after* the click
-	wait := page.WaitNavigation(proto.PageLifecycleEventNameNetworkIdle)
-
-	if err := submit.Click(proto.InputMouseButtonLeft, 1); err != nil {
-		return "", fmt.Errorf("clicking submit: %w", err)
-	}
-
-	// Trigger the wait for the redirect/navigation to complete
-	wait()
-
-	// Give it a brief moment to settle after the redirect
-	time.Sleep(2 * time.Second)
-
-	finalURL := page.MustInfo().URL
-
-	// 6. Verify we actually got an archive link
-	if !strings.Contains(finalURL, "archive.today/") && !strings.Contains(finalURL, "archive.ph/") && !strings.Contains(finalURL, "archive.is/") {
+	// A capture of a paywalled page takes a while. Reload until the address is a
+	// snapshot and the page stops redirecting to itself, which means the copy is
+	// finished.
+	deadline := time.Now().Add(3 * time.Minute)
+	stable := 0
+	last := ""
+	for time.Now().Before(deadline) {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		if err := page.WaitDOMStable(time.Second, 20*time.Second); err != nil {
+			break
+		}
+		u := page.MustInfo().URL
 		body, _ := page.HTML()
-		if strings.Contains(strings.ToLower(body), "captcha") || strings.Contains(strings.ToLower(body), "cloudflare") || strings.Contains(strings.ToLower(body), "challenge") {
-			return "", fmt.Errorf("archive.today blocked the request (CAPTCHA/Cloudflare protection)")
+		if blocked(body) {
+			return "", errors.New("archive.today blocked the request (CAPTCHA/Cloudflare protection)")
 		}
-		return "", fmt.Errorf("submission failed, final URL: %s", finalURL)
+		if archivedURL(u) && u != last {
+			last, stable = u, 0
+		} else if archivedURL(u) {
+			stable++
+			if stable >= 2 && finished(body) {
+				return u, nil
+			}
+		}
+		time.Sleep(4 * time.Second)
+		if err := page.Reload(); err != nil {
+			break
+		}
 	}
-
-	return finalURL, nil
+	if u := page.MustInfo().URL; archivedURL(u) {
+		return u, nil
+	}
+	return "", fmt.Errorf("submission failed, final URL: %s", page.MustInfo().URL)
 }
+
+// finished reports whether archive.today is done capturing. While a copy is
+// being made the page says so and keeps reloading itself.
+func finished(body string) bool {
+	low := strings.ToLower(body)
+	for _, s := range []string{"archive is being created", "taking screenshot", "processing your request", "wait a bit", "this may take a while", "redirecting"} {
+		if strings.Contains(low, s) {
+			return false
+		}
+	}
+	return true
+}
+
+// stripArchiveChrome removes the parts archive.today wraps around the captured
+// page, so they neither count as article text nor win the extraction.
+func stripArchiveChrome(doc *html.Node) {
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		for k := n.FirstChild; k != nil; {
+			next := k.NextSibling
+			if k.Type == html.ElementNode && archiveChrome(attr(k, "class")+" "+attr(k, "id")) {
+				n.RemoveChild(k)
+			} else {
+				walk(k)
+			}
+			k = next
+		}
+	}
+	walk(doc)
+}
+
+var archiveChromeWord = regexp.MustCompile(`(?i)^(link-to-this-page|article-container|bottom-tools|tools-list|navigation|share|report-issue|banner|warning|js-required|outdated)(-|_|$)`)
+
+func archiveChrome(names string) bool {
+	for _, w := range strings.FieldsFunc(names, func(r rune) bool { return r == ' ' || r == '\t' || r == '\n' }) {
+		if archiveChromeWord.MatchString(w) {
+			return true
+		}
+	}
+	return false
+}
+
 
 // snapshot finds the archived copy closest to when, or the oldest one if when
 // is unknown. The returned address serves the page as saved, without the
@@ -172,4 +320,109 @@ func (f *Fetcher) archived(ctx context.Context, s Story, minWords int) (Article,
 	}
 	a.Archived = at
 	return a, nil
+}
+
+// savePage asks the Wayback Machine to copy a page now and waits for its
+// address. It is slower than archive.today but does not fight over cookies, so
+// it can run while archive.today is being blocked or rate limited.
+func (f *Fetcher) savePage(ctx context.Context, targetURL string) (string, error) {
+status := "https://web.archive.org/save/" + targetURL
+for try := 0; try < 3; try++ {
+req, err := http.NewRequestWithContext(ctx, "GET", status, nil)
+if err != nil {
+return "", err
+}
+resp, err := f.client.Do(req)
+if err != nil {
+return "", fmt.Errorf("wayback save: %w", err)
+}
+loc := resp.Header.Get("Content-Location")
+io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+resp.Body.Close()
+if resp.StatusCode == 200 && strings.HasPrefix(loc, "/web/") {
+return "https://web.archive.org" + loc, nil
+}
+select {
+case <-ctx.Done():
+return "", ctx.Err()
+case <-time.After(20 * time.Second):
+}
+}
+return "", errors.New("wayback save: the copy did not finish")
+}
+
+// headline reads a paywalled story from a copy made today. The site itself is
+// not asked for anything, so this never hands the paper's address to the
+// publisher's bot filter; that filter is also why the archived page must be
+// fetched with a browser identity rather than the feed user agent.
+func (f *Fetcher) headline(ctx context.Context, s Story, minWords int) (Article, error) {
+snap, err := f.copy(ctx, s.URL)
+if err != nil {
+return Article{}, err
+}
+a, e := f.browserPage(ctx, s, snap, minWords)
+if e == nil {
+return a, nil
+}
+// A copy taken while the capture was still running, or one of the blocked
+// page, has no text in it. Try the other archiving service before giving up.
+other := "archive.today"
+if archivedURL(snap) {
+other = "Wayback Machine"
+snap = ""
+}
+log.Printf("%s: %s copy unusable (%v), trying the %s", s.Title, "archive.today", e, other)
+if snap == "" {
+if alt, err := f.copyElsewhere(ctx, s.URL); err == nil {
+if b, e2 := f.browserPage(ctx, s, alt, minWords); e2 == nil {
+return b, nil
+} else {
+e = e2
+}
+}
+}
+return Article{}, e
+}
+
+// copy asks archive.today for a copy of the page, falling back to the Wayback
+// Machine when archive.today refuses this client.
+func (f *Fetcher) copy(ctx context.Context, page string) (string, error) {
+snap, err := archiveToday(ctx, page)
+if err == nil {
+log.Printf("archived %s to %s", page, snap)
+return snap, nil
+}
+log.Printf("archive.today failed for %s: %v", page, err)
+alt, e := f.savePage(ctx, page)
+if e != nil {
+return "", fmt.Errorf("%w; wayback: %v", err, e)
+}
+log.Printf("archived %s to %s", page, alt)
+return alt, nil
+}
+
+// copyElsewhere gets a copy from the service that copy did not use.
+func (f *Fetcher) copyElsewhere(ctx context.Context, page string) (string, error) {
+return f.savePage(ctx, page)
+}
+
+// browserPage reads an archived copy with the same identity the archiver used
+// when it captured it, because some archives serve a different page to clients
+// they consider robots.
+func (f *Fetcher) browserPage(ctx context.Context, s Story, addr string, minWords int) (Article, error) {
+browserUA := "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+old := f.userAgent
+f.userAgent = browserUA
+a, err := f.page(ctx, s, addr, minWords)
+f.userAgent = old
+if err != nil {
+return a, err
+}
+if !a.Preview {
+a.Archived = time.Now()
+}
+if f.pictures {
+f.addPictures(ctx, &a)
+}
+return a, nil
 }
