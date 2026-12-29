@@ -92,8 +92,22 @@ func getBrowser() (*rod.Browser, error) {
 	if browser.err != nil && !browser.done {
 		return nil, browser.err
 	}
-	l := launcher.New().
-		Set("bin", browserBin()).
+	// Pin the binary explicitly. ROD_BROWSER_BIN alone does NOT work: rod v0.116
+	// reads defaults only from the -rod command-line flag (defaults.Bin is
+	// populated by parseFlag/parse, not from environment variables), so setting
+	// the env var in the Dockerfile has no effect and launcher.New() silently
+	// falls back to downloading its own Chromium build. That download lands in
+	// ~/.cache/rod/browser/chromium-<rev>, where the extracted binary is named
+	// "chrome" — which Alpine's musl libc cannot exec (the Google Chrome
+	// snapshots are glibc builds), producing the confusing
+	// "fork/exec .../chrome: no such file or directory" error even though the
+	// file exists. Passing .Bin() disables the auto-download entirely.
+	bin := browserBin()
+	l := launcher.New()
+	if bin != "" {
+		l = l.Bin(bin)
+	}
+	l = l.
 		Headless(true).
 		Set("no-sandbox").
 		Set("disable-gpu").
@@ -106,6 +120,7 @@ func getBrowser() (*rod.Browser, error) {
 	}
 	b := rod.New().ControlURL(u).Timeout(60 * time.Second)
 	if err := b.Connect(); err != nil {
+		l.Cleanup()
 		browser.err = fmt.Errorf("connecting to browser: %w", err)
 		return nil, browser.err
 	}
