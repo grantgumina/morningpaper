@@ -183,6 +183,7 @@ func collect(ctx context.Context, f *Fetcher, cfg Config, qs [][]Story) []Articl
 			qs[i] = nil
 		}
 	}
+}
     // ... (rest of the collect function remains unchanged)
 
 func interleave(lists [][]Story) []Story {
