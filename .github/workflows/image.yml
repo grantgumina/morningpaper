@@ -16,11 +16,13 @@ jobs:
       - name: Test
         run: docker run --rm -v "$PWD":/src -w /src golang:1.27 sh -c 'go vet . && go test .'
       - name: Build
-        run: docker build -t "$IMAGE:latest" -t "$IMAGE:${{ github.sha }}" .
+        run: docker build --label org.opencontainers.image.source=https://github.com/${{ github.repository }} -t "$IMAGE:latest" -t "$IMAGE:${{ github.sha }}" .
       - name: Publish
         if: github.event_name == 'push'
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          docker push --all-tags "$IMAGE"
+          # One at a time: a first push of several tags at once can be refused.
+          docker push "$IMAGE:latest"
+          docker push "$IMAGE:${{ github.sha }}"
