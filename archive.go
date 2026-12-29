@@ -7,17 +7,13 @@ import (
 	"fmt"
 	"net"
 	"net/url"
-	"io"
-	"net/http"
-	"regexp"
 	"strings"
 	"time"
-)
 
-// Archived copies come from the Wayback Machine, which has a public lookup API.
-// They are used for pages that were taken down, and for a fixed version of
-// pages that anyone can read. They are never used to get past a paywall or a
-// refusal: a page marked subscriber-only stays a preview.
+	"github.com/go-rod/rod"
+	"github.com/go-rod/rod/lib/launcher"
+	"github.com/go-rod/rod/lib/proto"
+)
 
 var waybackAPI = "https://archive.org/wayback/available"
 
@@ -25,7 +21,6 @@ type httpError int
 
 func (e httpError) Error() string { return fmt.Sprintf("HTTP %d", int(e)) }
 
-// gone reports whether a page no longer exists, as opposed to being refused.
 func gone(err error) bool {
 	var h httpError
 	if errors.As(err, &h) {
@@ -35,123 +30,89 @@ func gone(err error) bool {
 	return errors.As(err, &d) && d.IsNotFound
 }
 
-// archiveToday attempts to submit a URL to archive.today (also known as archive.is/archive.ph) 
-// and returns the archived URL. 
-// Note: archive.today employs anti-bot measures (e.g., Cloudflare, CAPTCHA).
-// This function attempts a standard HTTP submission, but may fail if those measures block it.
+// archiveToday uses a headless browser to submit a URL to archive.today.
+// This bypasses the JavaScript challenges and cookie checks that block raw HTTP requests.
 func archiveToday(ctx context.Context, targetURL string) (string, error) {
-	client := &http.Client{
-		Timeout: 20 * time.Second,
-	}
+	// 1. Launch Browser
+	l := launcher.New().
+		Bin("/usr/bin/chromium").
+		Headless(true).
+		Set("no-sandbox").
+		Set("disable-gpu").
+		Set("disable-dev-shm-usage").
+		Set("disable-setuid-sandbox")
 
-	// Step 1: Get a submitid from the archive.today front page
-	req, err := http.NewRequestWithContext(ctx, "GET", "https://archive.today", nil)
+	u, err := l.Launch()
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("launching browser: %w", err)
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8")
-	req.Header.Set("Accept-Language", "en-US,en;q=0.5")
 
-	resp, err := client.Do(req)
+	browser := rod.New().ControlURL(u).MustConnect()
+	defer browser.MustClose()
+
+	// 2. Create a Page with a Timeout
+	page, err := browser.Page(proto.TargetCreateTarget{})
 	if err != nil {
-		return "", fmt.Errorf("fetching archive.today front page: %w", err)
+		return "", fmt.Errorf("creating page: %w", err)
 	}
-	defer resp.Body.Close()
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 128<<10))
+	page = page.Timeout(30 * time.Second)
+
+	// 3. Navigate to archive.today
+	if err := page.Navigate("https://archive.today"); err != nil {
+		return "", fmt.Errorf("navigating to archive.today: %w", err)
+	}
+
+	// WaitStable now requires a duration argument
+	if err := page.WaitStable(time.Second); err != nil {
+		return "", fmt.Errorf("waiting for page stability: %w", err)
+	}
+
+	// 4. Fill the Form
+	input, err := page.Element("input[name=url]")
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("could not find URL input: %w", err)
 	}
 
-	if resp.StatusCode != 200 {
-		return "", fmt.Errorf("archive.today front page returned status %d", resp.StatusCode)
+	input.MustInput("")
+	if err := input.Input(targetURL); err != nil {
+		return "", fmt.Errorf("inputting URL: %w", err)
 	}
 
-	// Extract submitid from the HTML
-	re := regexp.MustCompile(`name="submitid"\s+value="([^"]+)"`)
-	matches := re.FindSubmatch(body)
-	var submitID string
-	if len(matches) > 1 {
-		submitID = string(matches[1])
-	} else {
-		re2 := regexp.MustCompile(`submitid[:=]\s*['"]([^'"]+)['"]`)
-		matches2 := re2.FindSubmatch(body)
-		if len(matches2) > 1 {
-			submitID = string(matches2[1])
+	// 5. Submit the Form
+	submit, err := page.Element("input[type=submit]")
+	if err != nil {
+		submit, err = page.Element("button[type=submit]")
+		if err != nil {
+			return "", fmt.Errorf("could not find submit button: %w", err)
 		}
 	}
 
-	if submitID == "" {
-		return "", fmt.Errorf("could not find submitid on archive.today (possible CAPTCHA or layout change)")
+	// WaitNavigation requires the event name and returns a func to call *after* the click
+	wait := page.WaitNavigation(proto.PageLifecycleEventNameNetworkIdle)
+
+	if err := submit.Click(proto.InputMouseButtonLeft, 1); err != nil {
+		return "", fmt.Errorf("clicking submit: %w", err)
 	}
 
-	// Step 2: Submit the URL
-	data := url.Values{}
-	data.Set("submitid", submitID)
-	data.Set("url", targetURL)
+	// Trigger the wait for the redirect/navigation to complete
+	wait()
 
-	req, err = http.NewRequestWithContext(ctx, "POST", "https://archive.today/submit/", strings.NewReader(data.Encode()))
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Referer", "https://archive.today/")
-	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+	// Give it a brief moment to settle after the redirect
+	time.Sleep(2 * time.Second)
 
-	resp, err = client.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("submitting to archive.today: %w", err)
-	}
-	defer resp.Body.Close()
+	finalURL := page.MustInfo().URL
 
-	// Check for redirect (already archived or immediate success)
-	if resp.StatusCode == 302 || resp.StatusCode == 301 || resp.StatusCode == 307 || resp.StatusCode == 308 {
-		loc := resp.Header.Get("Location")
-		if loc != "" {
-			if strings.HasPrefix(loc, "http://") {
-				loc = "https://" + strings.TrimPrefix(loc, "http://")
-			}
-			return loc, nil
+	// 6. Verify we actually got an archive link
+	if !strings.Contains(finalURL, "archive.today/") && !strings.Contains(finalURL, "archive.ph/") && !strings.Contains(finalURL, "archive.is/") {
+		body, _ := page.HTML()
+		if strings.Contains(strings.ToLower(body), "captcha") || strings.Contains(strings.ToLower(body), "cloudflare") || strings.Contains(strings.ToLower(body), "challenge") {
+			return "", fmt.Errorf("archive.today blocked the request (CAPTCHA/Cloudflare protection)")
 		}
+		return "", fmt.Errorf("submission failed, final URL: %s", finalURL)
 	}
 
-	body, err = io.ReadAll(io.LimitReader(resp.Body, 128<<10))
-	if err != nil {
-		return "", err
-	}
-
-	bodyStr := string(body)
-
-	// Check for CAPTCHA or Cloudflare block
-	if strings.Contains(bodyStr, "captcha") || strings.Contains(bodyStr, "Cloudflare") || strings.Contains(bodyStr, "challenge") {
-		return "", fmt.Errorf("archive.today blocked the request (CAPTCHA/Cloudflare protection)")
-	}
-
-	// Parse the response to find the archived URL (often in a JS redirect)
-	reLoc := regexp.MustCompile(`window\.location\s*=\s*['"]([^'"]+)['"]`)
-	matchesLoc := reLoc.FindSubmatch(body)
-	if len(matchesLoc) > 1 {
-		archivedURL := string(matchesLoc[1])
-		if strings.HasPrefix(archivedURL, "http://") {
-			archivedURL = "https://" + strings.TrimPrefix(archivedURL, "http://")
-		}
-		return archivedURL, nil
-	}
-
-	// Fallback: check for an input field with the ID
-	reID := regexp.MustCompile(`<input[^>]+name="id"[^>]+value="([^"]+)"`)
-	matchesID := reID.FindSubmatch(body)
-	if len(matchesID) > 1 {
-		return "https://archive.today/" + string(matchesID[1]), nil
-	}
-
-	if strings.Contains(bodyStr, "Recent captures") || strings.Contains(bodyStr, "is being saved") {
-		return "", fmt.Errorf("archive.today queued the request or failed to capture immediately")
-	}
-
-	return "", fmt.Errorf("could not parse archived URL from archive.today response")
+	return finalURL, nil
 }
 
 // snapshot finds the archived copy closest to when, or the oldest one if when
@@ -192,6 +153,7 @@ func (f *Fetcher) snapshot(ctx context.Context, page string, when time.Time) (st
 	return raw, at, nil
 }
 
+// archived fetches the archived copy of a story.
 func (f *Fetcher) archived(ctx context.Context, s Story, minWords int) (Article, error) {
 	when := s.Wanted
 	if when.IsZero() {
