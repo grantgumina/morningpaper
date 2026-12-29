@@ -13,6 +13,8 @@ type Feed struct {
 	// FeedOnly prints the text the feed carries and never opens the story's page,
 	// for sites that publish full stories in their feed but turn bots away.
 	FeedOnly bool `json:"feed_only"`
+	// Mail, set instead of url, reads a newsletter from the sender's mailbox.
+	Mail *MailFeed `json:"mail"`
 }
 
 // Link is a single story to print, for pages that no feed carries any more.
@@ -58,6 +60,11 @@ func loadConfig(path string) (Config, error) {
 		return c, fmt.Errorf("%s: send_at must look like 06:00", path)
 	}
 	for _, s := range c.Sections {
+		for _, f := range s.Feeds {
+			if (f.URL == "") == (f.Mail == nil) || f.Mail != nil && f.Mail.From == "" {
+				return c, fmt.Errorf("%s: feed %q needs either a url or a mail sender", path, f.Name)
+			}
+		}
 		for _, l := range s.Links {
 			if u := safeURL(l.URL); u == "" || l.Title == "" {
 				return c, fmt.Errorf("%s: link %q needs a title and a web address", path, l.URL)

@@ -1,6 +1,6 @@
 {
   "title": "Morning Paper",
-  "articles": 10,
+  "articles": 11,
   "min_words": 300,
   "max_age_days": 14,
   "prefer_archived": true,
@@ -21,6 +21,7 @@
       { "name": "Tomasz Tunguz", "url": "https://tomtunguz.com/index.xml" },
       { "name": "Clouded Judgement", "url": "https://cloudedjudgement.substack.com/feed" } ] },
     { "name": "Economics", "feeds": [
+      { "name": "Money Stuff", "mail": { "from": "noreply@news.bloomberg.com", "subject": "Money Stuff:", "skip": "Money Stuff: The Podcast" } },
       { "name": "Noahpinion", "url": "https://www.noahpinion.blog/feed" } ] },
     { "name": "Cycling", "feeds": [
       { "name": "The Inner Ring", "url": "https://inrng.com/feed/" },

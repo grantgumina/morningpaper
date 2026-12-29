@@ -4,6 +4,8 @@ go 1.27.5
 
 require (
 	codeberg.org/readeck/go-readability/v2 v2.1.3
+	github.com/emersion/go-imap v1.2.1
+	github.com/emersion/go-message v0.18.2
 	github.com/mmcdole/gofeed v1.7.0
 	golang.org/x/image v0.49.0
 	golang.org/x/net v0.65.0
@@ -11,6 +13,7 @@ require (
 
 require (
 	github.com/andybalholm/cascadia v1.3.3 // indirect
+	github.com/emersion/go-sasl v0.0.0-20200509203442-7bfe0ed36a21 // indirect
 	github.com/go-shiori/dom v0.0.0-20230515143342-73569d674e1c // indirect
 	github.com/gogs/chardet v0.0.0-20211120154057-b7413eaefb8f // indirect
 	github.com/itlightning/dateparse v0.2.1 // indirect
