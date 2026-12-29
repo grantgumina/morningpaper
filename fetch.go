@@ -30,6 +30,7 @@ type Fetcher struct {
 	pictures       bool
 	sent           map[string]bool // stories from earlier issues
 	picBudget      int             // bytes of pictures the issue may still take
+	userAgent      string          // browser identity for f.page, which reads article HTML
 }
 
 // NewFetcher returns a client that refuses private, loopback and Tailscale
@@ -72,7 +73,11 @@ func (f *Fetcher) get(ctx context.Context, u, accept string) (body []byte, ctype
 	if err != nil {
 		return nil, "", nil, err
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; morningpaper/0.1)")
+	ua := f.userAgent
+	if ua == "" {
+		ua = "Mozilla/5.0 (compatible; morningpaper/0.1)"
+	}
+	req.Header.Set("User-Agent", ua)
 	req.Header.Set("Accept", accept)
 	resp, err := f.client.Do(req)
 	if err != nil {
@@ -209,6 +214,7 @@ func (f *Fetcher) feedText(s Story, minWords int) (Article, error) {
 
 // page reads the story from addr, which is its own address or an archived copy.
 func (f *Fetcher) page(ctx context.Context, s Story, addr string, minWords int) (Article, error) {
+	archive := addr != s.URL && looksArchived(addr)
 	b, ctype, final, err := f.get(ctx, addr, "text/html, application/xhtml+xml")
 	if err != nil {
 		return Article{}, err
@@ -216,11 +222,25 @@ func (f *Fetcher) page(ctx context.Context, s Story, addr string, minWords int) 
 	if mt, _, _ := mime.ParseMediaType(ctype); mt != "text/html" && mt != "application/xhtml+xml" {
 		return Article{}, fmt.Errorf("not a web page (%s)", ctype)
 	}
-	if addr != s.URL { // links in an archived page belong to the original site
+	if archive { // links in an archived page belong to the original site
 		if final, err = url.Parse(s.URL); err != nil {
 			return Article{}, err
 		}
 	}
+	a, err := f.article(s, b, ctype, final, addr, minWords)
+	// archive.today serves a stub to plain HTTP clients that lack its cookies;
+	// the browser that captured the copy can read it back, so retry with that.
+	if err != nil && archivedURL(addr) {
+		if h, e := f.browserHTML(context.WithoutCancel(ctx), addr); e == nil {
+			return f.article(s, h, "text/html; charset=utf-8", final, addr, minWords)
+		}
+	}
+	return a, err
+}
+
+// article turns the bytes of a page into an Article; addr is where they came from.
+func (f *Fetcher) article(s Story, b []byte, ctype string, final *url.URL, addr string, minWords int) (Article, error) {
+	archive := looksArchived(addr)
 	r, err := charset.NewReader(bytes.NewReader(b), ctype)
 	if err != nil {
 		return Article{}, err
@@ -230,6 +250,9 @@ func (f *Fetcher) page(ctx context.Context, s Story, addr string, minWords int) 
 		return Article{}, err
 	}
 	prune(doc)
+	if archive {
+		stripArchiveChrome(doc)
+	}
 	art, err := readability.FromDocument(doc, final)
 	if err != nil {
 		return Article{}, err
@@ -239,6 +262,13 @@ func (f *Fetcher) page(ctx context.Context, s Story, addr string, minWords int) 
 	}
 	body, words, srcs := render(art.Node, final, s.Title, f.pictures)
 	body = embedHeading.ReplaceAllString(trimTail(body), "")
+	// An archive's copy of a blocked page is only the site's error notice, and
+	// the archive's own chrome adds a few dozen words on top of it. Either way
+	// there is no story here, so report that instead of the word count, which
+	// would otherwise be the same unhelpful number for every such page.
+	if n := len(strings.Fields(html.UnescapeString(tagRE.ReplaceAllString(body, " ")))); archive && words-n < minWords {
+		return Article{}, fmt.Errorf("archived copy has no article text (%d words of archive chrome)", n)
+	}
 	if words < minWords {
 		return Article{}, fmt.Errorf("too short (%d words)", words)
 	}

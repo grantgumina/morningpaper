@@ -152,25 +152,12 @@ func collect(ctx context.Context, f *Fetcher, cfg Config, qs [][]Story) []Articl
 				if s.ArchiveHeadlines {
 					log.Printf("Attempting to archive and fetch full text for %d headlines in section: %s", len(qs[i]), s.Name)
 					for _, story := range qs[i] {
-						archivedURL, err := archiveToday(ctx, story.URL)
-						if err != nil {
-							log.Printf("archive.today failed for %s: %v", story.URL, err)
-							continue // Gracefully skip to the next headline if blocked
-						}
-						log.Printf("Successfully archived %s to %s", story.URL, archivedURL)
-						
-						// Create a new story pointing to the archived URL
-						archivedStory := story
-						archivedStory.URL = archivedURL
-						
-						// Fetch and parse the full text from the archive
-						a, err := f.Article(ctx, archivedStory, cfg.MinWords)
+						a, err := f.headline(ctx, story, cfg.MinWords)
 						if err != nil {
 							log.Printf("Skipped fetching archived %s: %v", story.Title, err)
 							continue
 						}
-						a.Archived = time.Now() // Mark as archived for logging
-						log.Printf("Kept: [%s] %s (archived, %d words, %d pictures)", s.Name, story.Title, a.Words, len(a.Pics))
+						log.Printf("kept: [%s] %s (%d words, %d pictures, archived)", s.Name, story.Title, a.Words, len(a.Pics))
 						bySection[i] = append(bySection[i], a)
 					}
 				} else {
