@@ -47,7 +47,7 @@ var archiveSites = []string{"archive.today", "archive.ph", "archive.is", "archiv
 // with its own forms and status pages, which are not copies of anything: the
 // submit page echoes the target back as its own URL, so a host-only check
 // accepted it as the snapshot and the fetch then read that 73-word stub.
-var archivePath = regexp.MustCompile(`^/(?:\d{2}-\d{2}-\d{4}|\d{8})/[^/?#]+|^/[0-9a-zA-Z]{6,}$`)
+var archivePath = regexp.MustCompile(`^/(?:\d{2}-\d{2}-\d{4}|\d{4}-\d{2}-\d{2}|\d{8})/[^/?#]+|^/[0-9a-zA-Z]{6,}$`)
 
 func archivedURL(raw string) bool {
 	u, err := url.Parse(raw)
