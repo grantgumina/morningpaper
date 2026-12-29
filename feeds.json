@@ -1,0 +1,30 @@
+{
+  "title": "Morning Paper",
+  "articles": 10,
+  "min_words": 300,
+  "max_age_days": 14,
+  "prefer_archived": true,
+  "pictures": true,
+  "send_at": "06:00",
+  "timezone": "America/Los_Angeles",
+  "sections": [
+    { "name": "News", "headlines": 15, "feeds": [
+      { "name": "Wall Street Journal: US Business", "url": "https://feeds.content.dowjones.io/public/rss/WSJcomUSBusiness" },
+      { "name": "New York Times: Business", "url": "https://rss.nytimes.com/services/xml/rss/nyt/Business.xml" },
+      { "name": "New York Times: Technology", "url": "https://rss.nytimes.com/services/xml/rss/nyt/Technology.xml" } ] },
+    { "name": "Hacker News", "feeds": [
+      { "name": "Hacker News", "url": "https://hnrss.org/frontpage?count=30" } ] },
+    { "name": "AI infrastructure", "feeds": [
+      { "name": "SemiAnalysis", "url": "https://newsletter.semianalysis.com/feed" },
+      { "name": "ServeTheHome", "url": "https://www.servethehome.com/feed/" } ] },
+    { "name": "Cloud and data protection", "feeds": [
+      { "name": "Backblaze", "url": "https://www.backblaze.com/blog/feed/" },
+      { "name": "AWS Storage Blog", "url": "https://aws.amazon.com/blogs/storage/feed/" } ] },
+    { "name": "SaaS economics", "feeds": [
+      { "name": "Tomasz Tunguz", "url": "https://tomtunguz.com/index.xml" },
+      { "name": "Clouded Judgement", "url": "https://cloudedjudgement.substack.com/feed" } ] },
+    { "name": "Cycling", "feeds": [
+      { "name": "The Inner Ring", "url": "https://inrng.com/feed/" },
+      { "name": "BIKEPACKING.com", "url": "https://bikepacking.com/feed/" } ] }
+  ]
+}

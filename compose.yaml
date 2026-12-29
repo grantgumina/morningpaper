@@ -1,0 +1,15 @@
+# Paste this into a Portainer stack, and set the three variables under
+# "Environment variables" there. To update: "Pull and redeploy".
+services:
+  morningpaper:
+    image: ghcr.io/grantgumina/morningpaper:latest
+    container_name: morningpaper
+    restart: unless-stopped
+    environment:
+      SMTP_USER: ${SMTP_USER:?set it in Portainer}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:?set it in Portainer}
+      KINDLE_EMAIL: ${KINDLE_EMAIL:?set it in Portainer}
+    volumes:
+      - issues:/issues # finished issues and sent.json, the log of what was sent
+volumes:
+  issues:

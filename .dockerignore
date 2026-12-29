@@ -1,0 +1,4 @@
+.env
+issues
+*.zip
+*_test.go
