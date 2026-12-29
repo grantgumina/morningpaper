@@ -42,6 +42,13 @@ func gone(err error) bool {
 // anywhere else (the form's own page, a block page) produced no snapshot.
 var archiveSites = []string{"archive.today", "archive.ph", "archive.is", "archive.li", "archive.vn", "archive.md", "archive.fo", "archive.cx", "archive.gg", "archive.je", "archive.lu", "archive.do", "archive.ro", "archive.by", "archive.pm", "archive.icu", "archive.boo", "archive.foo"}
 
+// archivePath is the snapshot part of an archive.today address: /DD-MM-YYYY/ID
+// or a bare ID. The site answers on other paths (/submit/, /newest/, ?url=...)
+// with its own forms and status pages, which are not copies of anything: the
+// submit page echoes the target back as its own URL, so a host-only check
+// accepted it as the snapshot and the fetch then read that 73-word stub.
+var archivePath = regexp.MustCompile(`^/(?:\d{2}-\d{2}-\d{4}|\d{8})/[^/?#]+|^/[0-9a-zA-Z]{6,}$`)
+
 func archivedURL(raw string) bool {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -50,7 +57,7 @@ func archivedURL(raw string) bool {
 	host := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
 	for _, s := range archiveSites {
 		if host == s {
-			return true
+			return archivePath.MatchString(u.Path)
 		}
 	}
 	return false
@@ -86,7 +93,7 @@ func getBrowser() (*rod.Browser, error) {
 		return nil, browser.err
 	}
 	l := launcher.New().
-		Bin(browserBin()).
+		Set("bin", browserBin()).
 		Headless(true).
 		Set("no-sandbox").
 		Set("disable-gpu").
@@ -97,7 +104,7 @@ func getBrowser() (*rod.Browser, error) {
 		browser.err = fmt.Errorf("launching browser: %w", err)
 		return nil, browser.err
 	}
-	b := rod.New().ControlURL(u).NoDefaultTimeout(60 * time.Second)
+	b := rod.New().ControlURL(u).Timeout(60 * time.Second)
 	if err := b.Connect(); err != nil {
 		browser.err = fmt.Errorf("connecting to browser: %w", err)
 		return nil, browser.err
@@ -113,7 +120,37 @@ func browserBin() string {
 			return p
 		}
 	}
-	return launcher.Detect()
+	return ""
+}
+
+// browserHTML loads a page with the shared headless browser and returns its
+// HTML. archive.today only serves real snapshots to clients holding its
+// cookies, so anything read from it should go through the browser.
+func (f *Fetcher) browserHTML(ctx context.Context, addr string) ([]byte, error) {
+	b, err := getBrowser()
+	if err != nil {
+		return nil, err
+	}
+	page, err := b.Page(proto.TargetCreateTarget{})
+	if err != nil {
+		return nil, fmt.Errorf("creating page: %w", err)
+	}
+	defer page.Close()
+	page = page.Context(ctx).Timeout(60 * time.Second)
+	if err := page.Navigate(addr); err != nil {
+		return nil, fmt.Errorf("opening %s: %w", addr, err)
+	}
+	if err := page.WaitDOMStable(time.Second, 0); err != nil {
+		return nil, fmt.Errorf("waiting for %s: %w", addr, err)
+	}
+	h, err := page.HTML()
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", addr, err)
+	}
+	if blocked(h) {
+		return nil, errors.New("blocked by the site (CAPTCHA/Cloudflare protection)")
+	}
+	return []byte(h), nil
 }
 
 // stopBrowser closes the shared browser at the end of a run.
@@ -154,7 +191,7 @@ func archiveToday(ctx context.Context, targetURL string) (string, error) {
 	if err := page.Navigate(form); err != nil {
 		return "", fmt.Errorf("opening archive.today: %w", err)
 	}
-	if err := page.WaitDOMStable(time.Second, 15*time.Second); err != nil {
+	if err := page.WaitDOMStable(time.Second, 0); err != nil {
 		return "", fmt.Errorf("waiting for archive.today: %w", err)
 	}
 	body, _ := page.HTML()
@@ -169,12 +206,12 @@ func archiveToday(ctx context.Context, targetURL string) (string, error) {
 	// Ask for a new copy through the same form the site shows, so its cookies
 	// and JavaScript challenge apply.
 	if in, err := page.Element("input[name=url]"); err == nil {
-		in.MustSelectAll().MustInput(targetURL)
+		in.MustSelectAllText().MustInput(targetURL)
 		if btn, err := page.Element("button[type=submit], input[type=submit]"); err == nil {
 			if err := btn.Click(proto.InputMouseButtonLeft, 1); err != nil {
 				return "", fmt.Errorf("clicking submit: %w", err)
 			}
-		} else if err := in.Submit(); err != nil {
+		} else if _, err := in.Eval("this.form.submit()"); err != nil {
 			return "", fmt.Errorf("submitting the form: %w", err)
 		}
 	} else {
@@ -194,7 +231,7 @@ func archiveToday(ctx context.Context, targetURL string) (string, error) {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
-		if err := page.WaitDOMStable(time.Second, 20*time.Second); err != nil {
+		if err := page.WaitDOMStable(time.Second, 0); err != nil {
 			break
 		}
 		u := page.MustInfo().URL

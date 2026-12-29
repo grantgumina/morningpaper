@@ -227,6 +227,20 @@ func (f *Fetcher) page(ctx context.Context, s Story, addr string, minWords int) 
 			return Article{}, err
 		}
 	}
+	a, err := f.article(s, b, ctype, final, addr, minWords)
+	// archive.today serves a stub to plain HTTP clients that lack its cookies;
+	// the browser that captured the copy can read it back, so retry with that.
+	if err != nil && archivedURL(addr) {
+		if h, e := f.browserHTML(context.WithoutCancel(ctx), addr); e == nil {
+			return f.article(s, h, "text/html; charset=utf-8", final, addr, minWords)
+		}
+	}
+	return a, err
+}
+
+// article turns the bytes of a page into an Article; addr is where they came from.
+func (f *Fetcher) article(s Story, b []byte, ctype string, final *url.URL, addr string, minWords int) (Article, error) {
+	archive := looksArchived(addr)
 	r, err := charset.NewReader(bytes.NewReader(b), ctype)
 	if err != nil {
 		return Article{}, err
