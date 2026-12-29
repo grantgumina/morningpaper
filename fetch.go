@@ -103,6 +103,9 @@ type Story struct {
 }
 
 func (f *Fetcher) Feed(ctx context.Context, section string, feed Feed, oldest time.Time) ([]Story, error) {
+	if feed.Mail != nil {
+		return f.Mail(ctx, section, feed, oldest)
+	}
 	b, _, _, err := f.get(ctx, feed.URL, "application/rss+xml, application/atom+xml, application/xml;q=0.9, */*;q=0.5")
 	if err != nil {
 		return nil, err
