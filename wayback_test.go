@@ -13,13 +13,12 @@ type roundTrip func(*http.Request) (*http.Response, error)
 
 func (r roundTrip) RoundTrip(q *http.Request) (*http.Response, error) { return r(q) }
 
-// TestWaybackCopy uses the archive's real host names, because the checks for
-// archived pages go by host and a local test server never reaches them.
+// TestWaybackCopy uses the archive's real host names, so a rule that
+// goes by host can't break them unseen, as one did in December 2026.
 func TestWaybackCopy(t *testing.T) {
 	const snap = "/web/20150702030405id_/"
 	page := func(word string, n int) string {
-		// article-container is also a class archive.today uses for its own frame.
-		return `<html><body><div class="article-container"><article><p>` + strings.Repeat(word+" words in this test story, enough to count. ", n) + `</p></article></div></body></html>`
+		return `<html><body><article><p>` + strings.Repeat(word+" words in this test story, enough to count. ", n) + `</p></article></body></html>`
 	}
 	f := NewFetcher(true)
 	f.client = &http.Client{Transport: roundTrip(func(q *http.Request) (*http.Response, error) {

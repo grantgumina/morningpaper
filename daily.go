@@ -94,13 +94,8 @@ func (p App) sendIssue(ctx context.Context, m *Mailer, now time.Time, again bool
 	}
 	s := Sent{Date: now.Format("2006-01-02"), At: time.Now().UTC(), File: filepath.Base(path)}
 	for _, a := range arts {
-		if a.digest == nil {
-			s.Titles = append(s.Titles, a.Title)
-			s.Stories = append(s.Stories, storyKey(a.URL))
-		}
-		for _, d := range a.digest {
-			s.Stories = append(s.Stories, storyKey(d.URL))
-		}
+		s.Titles = append(s.Titles, a.Title)
+		s.Stories = append(s.Stories, storyKey(a.URL))
 	}
 	b, err := json.MarshalIndent(append(h, s), "", "  ")
 	if err == nil {

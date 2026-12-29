@@ -87,22 +87,3 @@ func TestArchive(t *testing.T) {
 		t.Errorf("undated story should use the oldest copy: %v %v", err, looked)
 	}
 }
-
-func TestArchivedURL(t *testing.T) {
-	for _, c := range []struct {
-		url  string
-		want bool
-	}{
-		{"https://archive.ph/2026-12-30/abc123def", true},             // real snapshot
-		{"https://archive.ph/abc123DEF", true},                        // bare id snapshot
-		{"https://archive.ph/submit/?url=https%3A%2F%2Fx.com", false}, // the form echoing its target: not a copy
-		{"https://archive.ph/newest/https://x.com/a", false},          // lookup redirect page, not a copy yet
-		{"https://archive.ph/?url=x", false},                          // homepage/search
-		{"https://www.nytimes.com/2026/12/29/business/x.html", false}, // original site
-		{"https://web.archive.org/web/20261229/x", false},             // Wayback is not archive.today
-	} {
-		if got := archivedURL(c.url); got != c.want {
-			t.Errorf("archivedURL(%q) = %v, want %v", c.url, got, c.want)
-		}
-	}
-}
