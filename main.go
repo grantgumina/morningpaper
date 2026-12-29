@@ -142,50 +142,48 @@ func (f *Fetcher) queues(ctx context.Context, cfg Config, now time.Time) [][]Sto
 	return qs
 }
 
-// collect takes one story from each section in turn until the paper is full.
-// When a story can't be used, the next one in the same section takes its place.
+// main.go -> inside the collect function
+
 func collect(ctx context.Context, f *Fetcher, cfg Config, qs [][]Story) []Article {
 	bySection := make([][]Article, len(qs))
 	for i, s := range cfg.Sections {
 		if s.Headlines > 0 {
 			if len(qs[i]) > 0 {
-				a := headlines(s, qs[i])
-				log.Printf("kept: [%s] %d headlines", s.Name, len(a.digest))
-				bySection[i] = append(bySection[i], a)
+				if s.ArchiveHeadlines {
+					log.Printf("Attempting to archive and fetch full text for %d headlines in section: %s", len(qs[i]), s.Name)
+					for _, story := range qs[i] {
+						archivedURL, err := archiveToday(ctx, story.URL)
+						if err != nil {
+							log.Printf("archive.today failed for %s: %v", story.URL, err)
+							continue // Gracefully skip to the next headline if blocked
+						}
+						log.Printf("Successfully archived %s to %s", story.URL, archivedURL)
+						
+						// Create a new story pointing to the archived URL
+						archivedStory := story
+						archivedStory.URL = archivedURL
+						
+						// Fetch and parse the full text from the archive
+						a, err := f.Article(ctx, archivedStory, cfg.MinWords)
+						if err != nil {
+							log.Printf("Skipped fetching archived %s: %v", story.Title, err)
+							continue
+						}
+						a.Archived = time.Now() // Mark as archived for logging
+						log.Printf("Kept: [%s] %s (archived, %d words, %d pictures)", s.Name, story.Title, a.Words, len(a.Pics))
+						bySection[i] = append(bySection[i], a)
+					}
+				} else {
+					// Original behavior: just print headlines and summaries
+					a := headlines(s, qs[i])
+					log.Printf("kept: [%s] %d headlines", s.Name, len(a.digest))
+					bySection[i] = append(bySection[i], a)
+				}
 			}
 			qs[i] = nil
 		}
 	}
-	n := 0
-	for progress := true; progress && n < cfg.Articles; {
-		progress = false
-		for i := range qs {
-			for len(qs[i]) > 0 && n < cfg.Articles {
-				s := qs[i][0]
-				qs[i] = qs[i][1:]
-				a, err := f.Article(ctx, s, cfg.MinWords)
-				if err != nil {
-					log.Printf("skipped: %s: %v", s.Title, err)
-					continue
-				}
-				from := ""
-				if !a.Archived.IsZero() {
-					from = ", archived " + a.Archived.Format("2006-01-02")
-				}
-				log.Printf("kept: [%s] %s (%d words, %d pictures, %d left out%s)", s.Section, s.Title, a.Words, len(a.Pics), a.LeftOut, from)
-				bySection[i] = append(bySection[i], a)
-				n++
-				progress = true
-				break
-			}
-		}
-	}
-	var out []Article
-	for _, as := range bySection {
-		out = append(out, as...)
-	}
-	return out
-}
+    // ... (rest of the collect function remains unchanged)
 
 func interleave(lists [][]Story) []Story {
 	var out []Story

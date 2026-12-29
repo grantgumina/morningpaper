@@ -17,6 +17,12 @@ Stories that were already sent to the Kindle are not used again.
 
 A section with `"headlines": 15` prints up to 15 headlines from the last two days, with the summaries from its feeds, on one page. Nothing is downloaded from the articles themselves, so it suits subscription sites such as WSJ and NYT. These pages don't count towards `articles`.
 
+## Full-text headline archiving
+
+If a section has `"headlines": 15` and `"archive_headlines": true`, the program will attempt to submit each headline URL to `archive.today` (also known as `archive.is` or `archive.ph`). If successful, it fetches the full archived copy of the article, bypassing paywalls, and includes it as a full article in the issue. 
+
+*Note:* `archive.today` employs anti-bot measures (like Cloudflare/CAPTCHA). This feature uses a standard HTTP submission which may occasionally be blocked. If it fails, the headline is skipped, and the program continues with the next one. For heavy usage, consider pre-archiving URLs or using a headless browser integration.
+
 ## Feeds that carry whole stories
 
 `"feed_only": true` on a feed prints the text in the feed and never opens the story's page or its pictures. Blocks and Files uses it: its feed has the full stories, but its pages turn bots away.

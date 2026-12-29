@@ -8,7 +8,7 @@
   "send_at": "06:00",
   "timezone": "America/Los_Angeles",
   "sections": [
-    { "name": "News", "headlines": 15, "feeds": [
+    { "name": "News", "headlines": 15, "archive_headlines": true, "feeds": [
       { "name": "Wall Street Journal: US Business", "url": "https://feeds.content.dowjones.io/public/rss/WSJcomUSBusiness" },
       { "name": "New York Times: Business", "url": "https://rss.nytimes.com/services/xml/rss/nyt/Business.xml" },
       { "name": "New York Times: Technology", "url": "https://rss.nytimes.com/services/xml/rss/nyt/Technology.xml" } ] },
