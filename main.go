@@ -132,32 +132,66 @@ func (f *Fetcher) queues(ctx context.Context, cfg Config, now time.Time) [][]Sto
 	return qs
 }
 
-// collect takes one story from each section in turn until the paper is full.
-// When a story can't be used, the next one in the same section takes its place.
+// collect fills the paper. New stories from favorite feeds go in first, one feed
+// at a time in turn, up to FavoritesPerDay each. Then it takes one story from each
+// section in turn until the paper is full. When a story can't be used, the next
+// one in the same feed or section takes its place.
 func collect(ctx context.Context, f *Fetcher, cfg Config, qs [][]Story) []Article {
 	bySection := make([][]Article, len(qs))
 	n := 0
+	// take adds the first usable story of q to section i and returns the rest.
+	take := func(i int, q []Story) (rest []Story, ok bool) {
+		for len(q) > 0 && n < cfg.Articles {
+			s := q[0]
+			q = q[1:]
+			a, err := f.Article(ctx, s, cfg.MinWords)
+			if err != nil {
+				log.Printf("skipped: %s: %v", s.Title, err)
+				continue
+			}
+			from := ""
+			if !a.Archived.IsZero() {
+				from = ", archived " + a.Archived.Format("2006-01-02")
+			}
+			log.Printf("kept: [%s] %s (%d words, %d pictures, %d left out%s)", s.Section, s.Title, a.Words, len(a.Pics), a.LeftOut, from)
+			bySection[i] = append(bySection[i], a)
+			n++
+			return q, true
+		}
+		return q, false
+	}
+
+	type favorite struct {
+		section int
+		stories []Story
+	}
+	var favs []*favorite
+	others := make([][]Story, len(qs))
+	for i, q := range qs {
+		bySource := map[string]*favorite{}
+		for _, s := range q {
+			if !s.Favorite {
+				others[i] = append(others[i], s)
+				continue
+			}
+			if bySource[s.Source] == nil {
+				bySource[s.Source] = &favorite{section: i}
+				favs = append(favs, bySource[s.Source])
+			}
+			bySource[s.Source].stories = append(bySource[s.Source].stories, s)
+		}
+	}
+	for range cfg.FavoritesPerDay {
+		for _, v := range favs {
+			v.stories, _ = take(v.section, v.stories)
+		}
+	}
 	for progress := true; progress && n < cfg.Articles; {
 		progress = false
-		for i := range qs {
-			for len(qs[i]) > 0 && n < cfg.Articles {
-				s := qs[i][0]
-				qs[i] = qs[i][1:]
-				a, err := f.Article(ctx, s, cfg.MinWords)
-				if err != nil {
-					log.Printf("skipped: %s: %v", s.Title, err)
-					continue
-				}
-				from := ""
-				if !a.Archived.IsZero() {
-					from = ", archived " + a.Archived.Format("2006-01-02")
-				}
-				log.Printf("kept: [%s] %s (%d words, %d pictures, %d left out%s)", s.Section, s.Title, a.Words, len(a.Pics), a.LeftOut, from)
-				bySection[i] = append(bySection[i], a)
-				n++
-				progress = true
-				break
-			}
+		for i := range others {
+			var ok bool
+			others[i], ok = take(i, others[i])
+			progress = progress || ok
 		}
 	}
 	var out []Article

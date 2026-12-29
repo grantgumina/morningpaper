@@ -17,6 +17,18 @@ type Feed struct {
 	Mail *MailFeed `json:"mail"`
 	// FreeOnly skips stories whose page says they are for subscribers only.
 	FreeOnly bool `json:"free_only"`
+	// Favorite puts the feed's new stories in the paper before any other,
+	// up to favorites_per_day.
+	Favorite bool `json:"favorite"`
+	// SkipTitles leaves out stories with one of these texts in the title.
+	SkipTitles []string `json:"skip_titles"`
+	// OnlyCategories, if set, keeps only stories the feed files under one of these.
+	OnlyCategories []string `json:"only_categories"`
+	// LeadOnly prints a newsletter's opening piece, up to its first divider line,
+	// from the feed. An issue without a divider is printed only if it is free.
+	LeadOnly bool `json:"lead_only"`
+	// SkipAudio leaves out podcast episodes, which carry a sound file in the feed.
+	SkipAudio bool `json:"skip_audio"`
 }
 
 // Link is a single story to print, for pages that no feed carries any more.
@@ -34,11 +46,13 @@ type Section struct {
 }
 
 type Config struct {
-	Title      string `json:"title"`
-	Articles   int    `json:"articles"`
-	MinWords   int    `json:"min_words"`
-	MaxAgeDays int    `json:"max_age_days"`
-	Timezone   string `json:"timezone"`
+	Title    string `json:"title"`
+	Articles int    `json:"articles"`
+	// FavoritesPerDay is the most stories one favorite feed gets in an issue.
+	FavoritesPerDay int    `json:"favorites_per_day"`
+	MinWords        int    `json:"min_words"`
+	MaxAgeDays      int    `json:"max_age_days"`
+	Timezone        string `json:"timezone"`
 	// PreferArchived prints the archived copy closest to publication when one exists.
 	PreferArchived bool      `json:"prefer_archived"`
 	SendAt         string    `json:"send_at"`  // daily send time, 24-hour clock
@@ -47,7 +61,7 @@ type Config struct {
 }
 
 func loadConfig(path string) (Config, error) {
-	c := Config{Title: "Morning Paper", Articles: 10, MinWords: 300, MaxAgeDays: 7, Pictures: true, SendAt: "06:00", Timezone: "America/Los_Angeles"}
+	c := Config{Title: "Morning Paper", Articles: 10, FavoritesPerDay: 2, MinWords: 300, MaxAgeDays: 7, Pictures: true, SendAt: "06:00", Timezone: "America/Los_Angeles"}
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return c, err

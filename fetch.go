@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -100,11 +101,17 @@ type Story struct {
 	FeedHTML                              string
 	FeedOnly                              bool // use FeedHTML and request nothing else from the site
 	FreeOnly                              bool // skip the story if its page is subscriber-only
+	Lead                                  bool // FeedHTML is a whole opening piece; print that and not the page
+	Favorite                              bool // print it before stories from other feeds
 }
 
 func (f *Fetcher) Feed(ctx context.Context, section string, feed Feed, oldest time.Time) ([]Story, error) {
 	if feed.Mail != nil {
-		return f.Mail(ctx, section, feed, oldest)
+		st, err := f.Mail(ctx, section, feed, oldest)
+		for i := range st {
+			st[i].Favorite = feed.Favorite
+		}
+		return st, err
 	}
 	b, _, _, err := f.get(ctx, feed.URL, "application/rss+xml, application/atom+xml, application/xml;q=0.9, */*;q=0.5")
 	if err != nil {
@@ -116,7 +123,7 @@ func (f *Fetcher) Feed(ctx context.Context, section string, feed Feed, oldest ti
 	}
 	var out []Story
 	for _, it := range parsed.Items {
-		s := Story{Section: section, Source: feed.Name, Title: cleanText(it.Title), URL: strings.TrimSpace(it.Link), FeedHTML: it.Content, FeedOnly: feed.FeedOnly, FreeOnly: feed.FreeOnly}
+		s := Story{Section: section, Source: feed.Name, Title: cleanText(it.Title), URL: strings.TrimSpace(it.Link), FeedHTML: it.Content, FeedOnly: feed.FeedOnly, FreeOnly: feed.FreeOnly, Favorite: feed.Favorite}
 		if it.PublishedParsed != nil {
 			s.Published = *it.PublishedParsed
 		} else if it.UpdatedParsed != nil {
@@ -129,6 +136,14 @@ func (f *Fetcher) Feed(ctx context.Context, section string, feed Feed, oldest ti
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || s.Title == "" {
 			continue
 		}
+		if feed.unwanted(it) {
+			continue
+		}
+		if feed.LeadOnly {
+			if s.FeedHTML, s.Lead = lead(it.Content); !s.Lead {
+				s.FreeOnly = true
+			}
+		}
 		if u.Hostname() == "news.ycombinator.com" { // text post, no article
 			continue
 		}
@@ -139,6 +154,67 @@ func (f *Fetcher) Feed(ctx context.Context, section string, feed Feed, oldest ti
 		out = append(out, s)
 	}
 	return out, nil
+}
+
+// unwanted reports whether the feed's own settings leave this item out.
+func (feed Feed) unwanted(it *gofeed.Item) bool {
+	title := strings.ToLower(cleanText(it.Title))
+	for _, s := range feed.SkipTitles {
+		if strings.Contains(title, strings.ToLower(s)) {
+			return true
+		}
+	}
+	if len(feed.OnlyCategories) > 0 && !slices.ContainsFunc(it.Categories, func(c string) bool {
+		return slices.Contains(feed.OnlyCategories, c)
+	}) {
+		return true
+	}
+	return feed.SkipAudio && slices.ContainsFunc(it.Enclosures, func(e *gofeed.Enclosure) bool {
+		return strings.HasPrefix(e.Type, "audio/")
+	})
+}
+
+// lead returns what a newsletter prints before its first divider line. Dividers
+// with no text above them, such as one under a picture, don't count.
+func lead(src string) (string, bool) {
+	doc, err := html.Parse(strings.NewReader(src))
+	if err != nil {
+		return src, false
+	}
+	var rule *html.Node
+	text := false
+	for n := range doc.Descendants() {
+		if n.Type == html.TextNode && strings.TrimSpace(n.Data) != "" && !within(n, "figcaption") {
+			text = true
+		}
+		if text && n.Type == html.ElementNode && n.Data == "hr" {
+			rule = n
+			break
+		}
+	}
+	if rule == nil {
+		return src, false
+	}
+	for n := rule; n.Parent != nil; n = n.Parent {
+		for n.NextSibling != nil {
+			n.Parent.RemoveChild(n.NextSibling)
+		}
+	}
+	rule.Parent.RemoveChild(rule)
+	var b strings.Builder
+	if err := html.Render(&b, doc); err != nil {
+		return src, false
+	}
+	return b.String(), true
+}
+
+func within(n *html.Node, tag string) bool {
+	for p := range n.Ancestors() {
+		if p.Data == tag {
+			return true
+		}
+	}
+	return false
 }
 
 // Article is a cleaned story ready for the book. Body is well-formed XHTML.
@@ -172,7 +248,7 @@ func (f *Fetcher) Article(ctx context.Context, s Story, minWords int) (Article, 
 }
 
 func (f *Fetcher) text(ctx context.Context, s Story, minWords int) (Article, error) {
-	if s.FeedOnly {
+	if s.FeedOnly || s.Lead {
 		return f.feedText(s, minWords)
 	}
 	a, err := f.page(ctx, s, s.URL, minWords)
