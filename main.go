@@ -81,14 +81,21 @@ func build(ctx context.Context, cfg Config, out string, private bool, now time.T
 	f.sent = h.stories()
 	f.preferArchived = cfg.PreferArchived
 	f.pictures = cfg.Pictures
-	arts := collect(ctx, f, cfg, f.queues(ctx, cfg, now))
+	qs := f.queues(ctx, cfg, now)
+	var arts []Article
+	if ed := newEditor(cfg); ed != nil {
+		arts = ed.edit(ctx, f, cfg, qs)
+	}
+	if arts == nil {
+		arts = append(headlinePages(cfg, qs), collect(ctx, f, cfg, qs)...)
+	}
 	full := 0
 	for _, a := range arts {
 		if a.digest == nil {
 			full++
 		}
 	}
-	if need := min(3, cfg.Articles); full < need {
+	if need := cfg.fewest(); full < need {
 		return "", nil, fmt.Errorf("only %d usable articles, need at least %d", full, need)
 	}
 	book, err := buildEPUB(cfg.Title, now, arts)
@@ -148,12 +155,7 @@ func collect(ctx context.Context, f *Fetcher, cfg Config, qs [][]Story) []Articl
 	bySection := make([][]Article, len(qs))
 	for i, s := range cfg.Sections {
 		if s.Headlines > 0 {
-			if len(qs[i]) > 0 {
-				a := headlines(s, qs[i])
-				log.Printf("kept: [%s] %d headlines", s.Name, len(a.digest))
-				bySection[i] = append(bySection[i], a)
-			}
-			qs[i] = nil
+			qs[i] = nil // printed by headlinePages
 		}
 	}
 	n := 0
@@ -183,6 +185,19 @@ func collect(ctx context.Context, f *Fetcher, cfg Config, qs [][]Story) []Articl
 	var out []Article
 	for _, as := range bySection {
 		out = append(out, as...)
+	}
+	return out
+}
+
+// headlinePages makes the page of each section that prints headlines only.
+func headlinePages(cfg Config, qs [][]Story) []Article {
+	var out []Article
+	for i, s := range cfg.Sections {
+		if s.Headlines > 0 && len(qs[i]) > 0 {
+			a := headlines(s, qs[i])
+			log.Printf("kept: [%s] %d headlines", s.Name, len(a.digest))
+			out = append(out, a)
+		}
 	}
 	return out
 }

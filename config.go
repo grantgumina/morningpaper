@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 )
 
@@ -40,10 +41,11 @@ type Config struct {
 	SendAt         string    `json:"send_at"`  // daily send time, 24-hour clock
 	Pictures       bool      `json:"pictures"` // print pictures, in grayscale
 	Sections       []Section `json:"sections"`
+	interests      string    // path of the interests file, next to the config
 }
 
 func loadConfig(path string) (Config, error) {
-	c := Config{Title: "Morning Paper", Articles: 10, MinWords: 300, MaxAgeDays: 7, Pictures: true, SendAt: "06:00", Timezone: "America/Los_Angeles"}
+	c := Config{Title: "Morning Paper", Articles: 5, MinWords: 300, MaxAgeDays: 7, Pictures: true, SendAt: "06:00", Timezone: "America/Los_Angeles"}
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return c, err
@@ -51,6 +53,7 @@ func loadConfig(path string) (Config, error) {
 	if err := json.Unmarshal(b, &c); err != nil {
 		return c, fmt.Errorf("%s: %w", path, err)
 	}
+	c.interests = filepath.Join(filepath.Dir(path), "interests.md")
 	if len(c.Sections) == 0 || c.Articles < 1 {
 		return c, fmt.Errorf("%s: need at least one section and one article", path)
 	}
@@ -69,6 +72,9 @@ func loadConfig(path string) (Config, error) {
 	}
 	return c, nil
 }
+
+// fewest is how many full articles make a paper worth sending.
+func (c Config) fewest() int { return min(3, c.Articles) }
 
 func (l Link) when() (time.Time, error) {
 	if l.Date == "" {

@@ -1,6 +1,6 @@
 # morningpaper
 
-Builds an EPUB newspaper for Kindle from the feeds in `feeds.json`. No keys needed.
+Builds an EPUB newspaper for Kindle from the feeds in `feeds.json`. A Claude API key is optional.
 
     go run . -config feeds.json -out issues
 
@@ -9,7 +9,11 @@ Add `-allow-private` only when the machine reaches the web through a local proxy
 
 ## How it picks stories
 
-There is no ranking yet (build step 2). It takes one story from each section in turn, in feed order, until it has `articles`. Pages that aren't HTML, or have fewer than `min_words`, are replaced by the next story in that section. If a page fails but the feed carried the full text, the feed text is used. Fewer than 3 usable articles fails the run. Pictures are printed in grayscale, sized for a Paperwhite (1264x1680). Set `"pictures": false` in `feeds.json` to leave them out. An issue holds up to 15 MB of pictures and 30 per article, so it still fits in an email. If any are left out, the line under the headline says how many.
+With `ANTHROPIC_API_KEY` set, Claude is the editor (`editor.go`). It reads `interests.md` and the title and feed description of every new story, and ranks three times as many as the paper needs. The first `articles` of them that can be used are printed, best first. A second request summarizes each one in two sentences for the front page. The log gives the reason for each choice and the tokens used.
+
+Without a key, or if Claude can't be reached or gives an unusable answer, the paper still goes out: it takes one story from each section in turn, in feed order, until it has `articles`.
+
+Pages that aren't HTML, or have fewer than `min_words`, are replaced by the next story. If a page fails but the feed carried the full text, the feed text is used. Fewer than 3 usable articles fails the run. Pictures are printed in grayscale, sized for a Paperwhite (1264x1680). Set `"pictures": false` in `feeds.json` to leave them out. An issue holds up to 15 MB of pictures and 30 per article, so it still fits in an email. If any are left out, the line under the headline says how many.
 Reader comments, author bios and sign-up boxes are removed first (`prune.go`). Stories whose page says it is subscriber-only are kept if the free part is long enough, and marked "free preview only".
 Stories that were already sent to the Kindle are not used again.
 
@@ -30,6 +34,21 @@ It then sends one every day at `send_at` (in `timezone`, both in `feeds.json`). 
 `feeds.json` is part of the image. To change it, push the change, wait for the build, then use "Pull and redeploy" in Portainer.
 
 The image is public, so never put a key or an address in this repository's files.
+
+## Turn on the editor
+
+Add these to the service in your compose file, and put `ANTHROPIC_API_KEY=` with a key from https://platform.claude.com in the `.env` beside it:
+
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes:
+      - ./interests.md:/interests.md:ro
+
+Before you add the volume, update to the newest image and copy its built-in file out, so that there is something to edit:
+
+    docker cp morningpaper:/interests.md interests.md
+
+Edit it in plain words. Run `docker compose restart` after a change, because some text editors replace the file and the container would keep the old one.
 
 ## Archived copies
 

@@ -9,7 +9,9 @@ services:
       SMTP_USER: ${SMTP_USER:?set it in Portainer}
       SMTP_PASSWORD: ${SMTP_PASSWORD:?set it in Portainer}
       KINDLE_EMAIL: ${KINDLE_EMAIL:?set it in Portainer}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-} # optional: Claude picks and summarizes the stories
     volumes:
+      # - ./interests.md:/interests.md:ro # what the editor looks for; see README
       - issues:/issues # finished issues and sent.json, the log of what was sent
 volumes:
   issues:

@@ -1,6 +1,6 @@
 {
   "title": "Morning Paper",
-  "articles": 10,
+  "articles": 5,
   "min_words": 300,
   "max_age_days": 14,
   "prefer_archived": true,
