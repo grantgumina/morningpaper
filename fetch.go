@@ -30,7 +30,6 @@ type Fetcher struct {
 	pictures       bool
 	sent           map[string]bool // stories from earlier issues
 	picBudget      int             // bytes of pictures the issue may still take
-	userAgent      string          // browser identity for f.page, which reads article HTML
 }
 
 // NewFetcher returns a client that refuses private, loopback and Tailscale
@@ -73,11 +72,7 @@ func (f *Fetcher) get(ctx context.Context, u, accept string) (body []byte, ctype
 	if err != nil {
 		return nil, "", nil, err
 	}
-	ua := f.userAgent
-	if ua == "" {
-		ua = "Mozilla/5.0 (compatible; morningpaper/0.1)"
-	}
-	req.Header.Set("User-Agent", ua)
+	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; morningpaper/0.1)")
 	req.Header.Set("Accept", accept)
 	resp, err := f.client.Do(req)
 	if err != nil {
@@ -103,8 +98,7 @@ type Story struct {
 	Published                             time.Time
 	Wanted                                time.Time // which archived copy a listed link asks for; not a publication date
 	FeedHTML                              string
-	Summary                               string // the feed's own short description
-	FeedOnly                              bool   // use FeedHTML and request nothing else from the site
+	FeedOnly                              bool // use FeedHTML and request nothing else from the site
 }
 
 func (f *Fetcher) Feed(ctx context.Context, section string, feed Feed, oldest time.Time) ([]Story, error) {
@@ -118,7 +112,7 @@ func (f *Fetcher) Feed(ctx context.Context, section string, feed Feed, oldest ti
 	}
 	var out []Story
 	for _, it := range parsed.Items {
-		s := Story{Section: section, Source: feed.Name, Title: cleanText(it.Title), URL: strings.TrimSpace(it.Link), FeedHTML: it.Content, Summary: plainText(it.Description), FeedOnly: feed.FeedOnly}
+		s := Story{Section: section, Source: feed.Name, Title: cleanText(it.Title), URL: strings.TrimSpace(it.Link), FeedHTML: it.Content, FeedOnly: feed.FeedOnly}
 		if it.PublishedParsed != nil {
 			s.Published = *it.PublishedParsed
 		} else if it.UpdatedParsed != nil {
@@ -151,7 +145,6 @@ type Article struct {
 	LeftOut               int // pictures that were left out
 	Pics                  []Pic
 	srcs                  []string
-	digest                []Story   // the headlines, when this is a page of headlines
 	Archived              time.Time // when the archived copy was saved, if one was used
 	Preview               bool      // the site shows only the start to non-subscribers
 }
@@ -214,7 +207,6 @@ func (f *Fetcher) feedText(s Story, minWords int) (Article, error) {
 
 // page reads the story from addr, which is its own address or an archived copy.
 func (f *Fetcher) page(ctx context.Context, s Story, addr string, minWords int) (Article, error) {
-	archive := addr != s.URL && looksArchived(addr)
 	b, ctype, final, err := f.get(ctx, addr, "text/html, application/xhtml+xml")
 	if err != nil {
 		return Article{}, err
@@ -222,25 +214,11 @@ func (f *Fetcher) page(ctx context.Context, s Story, addr string, minWords int) 
 	if mt, _, _ := mime.ParseMediaType(ctype); mt != "text/html" && mt != "application/xhtml+xml" {
 		return Article{}, fmt.Errorf("not a web page (%s)", ctype)
 	}
-	if archive { // links in an archived page belong to the original site
+	if addr != s.URL { // links in an archived page belong to the original site
 		if final, err = url.Parse(s.URL); err != nil {
 			return Article{}, err
 		}
 	}
-	a, err := f.article(s, b, ctype, final, addr, minWords)
-	// archive.today serves a stub to plain HTTP clients that lack its cookies;
-	// the browser that captured the copy can read it back, so retry with that.
-	if err != nil && archivedURL(addr) {
-		if h, e := f.browserHTML(context.WithoutCancel(ctx), addr); e == nil {
-			return f.article(s, h, "text/html; charset=utf-8", final, addr, minWords)
-		}
-	}
-	return a, err
-}
-
-// article turns the bytes of a page into an Article; addr is where they came from.
-func (f *Fetcher) article(s Story, b []byte, ctype string, final *url.URL, addr string, minWords int) (Article, error) {
-	archive := looksArchived(addr)
 	r, err := charset.NewReader(bytes.NewReader(b), ctype)
 	if err != nil {
 		return Article{}, err
@@ -250,9 +228,6 @@ func (f *Fetcher) article(s Story, b []byte, ctype string, final *url.URL, addr 
 		return Article{}, err
 	}
 	prune(doc)
-	if archive {
-		stripArchiveChrome(doc)
-	}
 	art, err := readability.FromDocument(doc, final)
 	if err != nil {
 		return Article{}, err
@@ -262,13 +237,6 @@ func (f *Fetcher) article(s Story, b []byte, ctype string, final *url.URL, addr 
 	}
 	body, words, srcs := render(art.Node, final, s.Title, f.pictures)
 	body = embedHeading.ReplaceAllString(trimTail(body), "")
-	// An archive's copy of a blocked page is only the site's error notice, and
-	// the archive's own chrome adds a few dozen words on top of it. Either way
-	// there is no story here, so report that instead of the word count, which
-	// would otherwise be the same unhelpful number for every such page.
-	if n := len(strings.Fields(html.UnescapeString(tagRE.ReplaceAllString(body, " ")))); archive && words-n < minWords {
-		return Article{}, fmt.Errorf("archived copy has no article text (%d words of archive chrome)", n)
-	}
 	if words < minWords {
 		return Article{}, fmt.Errorf("too short (%d words)", words)
 	}
@@ -300,13 +268,4 @@ func shorten(s string, n int) string {
 		cut = cut[:i]
 	}
 	return strings.TrimRight(cut, " ,.;:") + "…"
-}
-
-// plainText strips the tags some feeds put in their descriptions.
-func plainText(s string) string {
-	doc, err := html.Parse(strings.NewReader(s))
-	if err != nil {
-		return ""
-	}
-	return cleanText(textOf(doc))
 }

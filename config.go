@@ -23,17 +23,10 @@ type Link struct {
 	Date  string `json:"date"`
 }
 
-// config.go
 type Section struct {
 	Name  string `json:"name"`
 	Feeds []Feed `json:"feeds"`
 	Links []Link `json:"links"`
-	// Headlines, if set, prints this many headlines with their summaries on one
-	// page instead of whole articles. It suits sites that need a subscription.
-	Headlines int `json:"headlines"`
-	// ArchiveHeadlines, if true, attempts to archive the headline URLs on archive.today
-	// and fetch the full text from the archived copy, bypassing paywalls.
-	ArchiveHeadlines bool `json:"archive_headlines"`
 }
 
 type Config struct {

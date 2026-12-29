@@ -90,7 +90,7 @@ func leads(arts []Article) []Article {
 	gs := grouped(arts)
 	for i := range arts {
 		for _, g := range gs {
-			if i < len(g.idx) && arts[g.idx[i]].digest == nil {
+			if i < len(g.idx) {
 				out = append(out, arts[g.idx[i]])
 			}
 		}
