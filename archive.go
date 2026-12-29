@@ -92,8 +92,17 @@ func getBrowser() (*rod.Browser, error) {
 	if browser.err != nil && !browser.done {
 		return nil, browser.err
 	}
+	bin := browserBin()
+	if bin == "" {
+		// No system Chromium: let rod download its own bundled build. The
+		// image sets ROD_BROWSER_BIN, but if that path is missing (e.g. an
+		// outdated image), launcher.New() would otherwise try to exec it and
+		// fail with "no such file or directory".
+		os.Unsetenv("ROD_BROWSER_BIN")
+	} else {
+		os.Setenv("ROD_BROWSER_BIN", bin)
+	}
 	l := launcher.New().
-		Set("bin", browserBin()).
 		Headless(true).
 		Set("no-sandbox").
 		Set("disable-gpu").
@@ -106,6 +115,7 @@ func getBrowser() (*rod.Browser, error) {
 	}
 	b := rod.New().ControlURL(u).Timeout(60 * time.Second)
 	if err := b.Connect(); err != nil {
+		l.Cleanup()
 		browser.err = fmt.Errorf("connecting to browser: %w", err)
 		return nil, browser.err
 	}
