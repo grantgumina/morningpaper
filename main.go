@@ -15,9 +15,6 @@ import (
 	"syscall"
 	"time"
 	_ "time/tzdata"
-	"io"
-	"net/http"
-	"regexp"
 )
 
 func main() {
