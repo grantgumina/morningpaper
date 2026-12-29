@@ -13,6 +13,8 @@ type Feed struct {
 	// FeedOnly prints the text the feed carries and never opens the story's page,
 	// for sites that publish full stories in their feed but turn bots away.
 	FeedOnly bool `json:"feed_only"`
+	// FreeOnly skips stories whose page says they are for subscribers only.
+	FreeOnly bool `json:"free_only"`
 }
 
 // Link is a single story to print, for pages that no feed carries any more.

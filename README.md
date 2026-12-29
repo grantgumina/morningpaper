@@ -17,6 +17,10 @@ Stories that were already sent to the Kindle are not used again.
 
 `"feed_only": true` on a feed prints the text in the feed and never opens the story's page or its pictures. Blocks and Files uses it: its feed has the full stories, but its pages turn bots away.
 
+## Skipping paid stories
+
+`"free_only": true` on a feed skips stories whose page says they are for subscribers only, and the next one takes the slot. If the page can't be read, the story is skipped too, because the feed alone doesn't say which are paid. Noahpinion uses it.
+
 ## Send it every morning
 
 Every push to `main` is tested, built and published as `ghcr.io/grantgumina/morningpaper` by `.github/workflows/image.yml`.

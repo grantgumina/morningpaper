@@ -99,6 +99,7 @@ type Story struct {
 	Wanted                                time.Time // which archived copy a listed link asks for; not a publication date
 	FeedHTML                              string
 	FeedOnly                              bool // use FeedHTML and request nothing else from the site
+	FreeOnly                              bool // skip the story if its page is subscriber-only
 }
 
 func (f *Fetcher) Feed(ctx context.Context, section string, feed Feed, oldest time.Time) ([]Story, error) {
@@ -112,7 +113,7 @@ func (f *Fetcher) Feed(ctx context.Context, section string, feed Feed, oldest ti
 	}
 	var out []Story
 	for _, it := range parsed.Items {
-		s := Story{Section: section, Source: feed.Name, Title: cleanText(it.Title), URL: strings.TrimSpace(it.Link), FeedHTML: it.Content, FeedOnly: feed.FeedOnly}
+		s := Story{Section: section, Source: feed.Name, Title: cleanText(it.Title), URL: strings.TrimSpace(it.Link), FeedHTML: it.Content, FeedOnly: feed.FeedOnly, FreeOnly: feed.FreeOnly}
 		if it.PublishedParsed != nil {
 			s.Published = *it.PublishedParsed
 		} else if it.UpdatedParsed != nil {
@@ -158,6 +159,9 @@ func (f *Fetcher) Article(ctx context.Context, s Story, minWords int) (Article, 
 	if err != nil {
 		return a, err
 	}
+	if s.FreeOnly && a.Preview {
+		return Article{}, errors.New("subscribers only")
+	}
 	if f.pictures && !s.FeedOnly {
 		f.addPictures(ctx, &a)
 	}
@@ -180,6 +184,9 @@ func (f *Fetcher) text(ctx context.Context, s Story, minWords int) (Article, err
 	}
 	if err == nil {
 		return a, nil
+	}
+	if s.FreeOnly { // the feed doesn't say whether its text is only a preview
+		return Article{}, err
 	}
 	if a, e := f.feedText(s, minWords); e == nil {
 		return a, nil
