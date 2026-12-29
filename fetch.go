@@ -105,6 +105,7 @@ type Story struct {
 	FeedHTML                              string
 	Summary                               string // the feed's own short description
 	FeedOnly                              bool   // use FeedHTML and request nothing else from the site
+	openCopy                              bool   // being read from the Wayback Machine's raw copy of an open page, which adds nothing to it
 }
 
 func (f *Fetcher) Feed(ctx context.Context, section string, feed Feed, oldest time.Time) ([]Story, error) {
@@ -240,7 +241,7 @@ func (f *Fetcher) page(ctx context.Context, s Story, addr string, minWords int) 
 
 // article turns the bytes of a page into an Article; addr is where they came from.
 func (f *Fetcher) article(s Story, b []byte, ctype string, final *url.URL, addr string, minWords int) (Article, error) {
-	archive := looksArchived(addr)
+	archive := looksArchived(addr) && !s.openCopy
 	r, err := charset.NewReader(bytes.NewReader(b), ctype)
 	if err != nil {
 		return Article{}, err

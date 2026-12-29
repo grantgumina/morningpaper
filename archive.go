@@ -348,6 +348,7 @@ func (f *Fetcher) archived(ctx context.Context, s Story, minWords int) (Article,
 	if err != nil {
 		return Article{}, err
 	}
+	s.openCopy = true
 	a, err := f.page(ctx, s, snap, minWords)
 	if err != nil {
 		return Article{}, fmt.Errorf("archived copy: %w", err)
