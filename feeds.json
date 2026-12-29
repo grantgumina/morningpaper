@@ -1,6 +1,7 @@
 {
   "title": "Morning Paper",
   "articles": 11,
+  "favorites_per_day": 2,
   "min_words": 300,
   "max_age_days": 14,
   "prefer_archived": true,
@@ -19,10 +20,13 @@
       { "name": "AWS Storage Blog", "url": "https://aws.amazon.com/blogs/storage/feed/" } ] },
     { "name": "SaaS economics", "feeds": [
       { "name": "Tomasz Tunguz", "url": "https://tomtunguz.com/index.xml" },
-      { "name": "Clouded Judgement", "url": "https://cloudedjudgement.substack.com/feed" } ] },
+      { "name": "Clouded Judgement", "url": "https://cloudedjudgement.substack.com/feed" },
+      { "name": "Stratechery", "url": "https://stratechery.com/feed/", "only_categories": ["Articles"], "favorite": true } ] },
     { "name": "Economics", "feeds": [
-      { "name": "Money Stuff", "mail": { "from": "noreply@news.bloomberg.com", "subject": "Money Stuff:", "skip": "Money Stuff: The Podcast" } },
-      { "name": "Noahpinion", "url": "https://www.noahpinion.blog/feed", "free_only": true } ] },
+      { "name": "Money Stuff", "mail": { "from": "noreply@news.bloomberg.com", "subject": "Money Stuff:", "skip": "Money Stuff: The Podcast" }, "favorite": true },
+      { "name": "Noahpinion", "url": "https://www.noahpinion.blog/feed", "free_only": true, "favorite": true } ] },
+    { "name": "Politics and culture", "feeds": [
+      { "name": "The Weekly Dish", "url": "https://andrewsullivan.substack.com/feed", "lead_only": true, "skip_audio": true, "skip_titles": ["VFYW", "View From Your Window"], "favorite": true } ] },
     { "name": "Cycling", "feeds": [
       { "name": "The Inner Ring", "url": "https://inrng.com/feed/" },
       { "name": "BIKEPACKING.com", "url": "https://bikepacking.com/feed/" } ] }

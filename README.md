@@ -9,7 +9,7 @@ Add `-allow-private` only when the machine reaches the web through a local proxy
 
 ## How it picks stories
 
-There is no ranking yet (build step 2). It takes one story from each section in turn, in feed order, until it has `articles`. Pages that aren't HTML, or have fewer than `min_words`, are replaced by the next story in that section. If a page fails but the feed carried the full text, the feed text is used. Fewer than 3 usable articles fails the run. Pictures are printed in grayscale, sized for a Paperwhite (1264x1680). Set `"pictures": false` in `feeds.json` to leave them out. An issue holds up to 15 MB of pictures and 30 per article, so it still fits in an email. If any are left out, the line under the headline says how many.
+Feeds marked `"favorite": true` go first: each gets its newest new stories, up to `favorites_per_day` (2). Stories over that limit wait for a later issue. The other feeds fill what is left. There is no other ranking. It takes one story from each section in turn, in feed order, until it has `articles`. Pages that aren't HTML, or have fewer than `min_words`, are replaced by the next story in that section. If a page fails but the feed carried the full text, the feed text is used. Fewer than 3 usable articles fails the run. Pictures are printed in grayscale, sized for a Paperwhite (1264x1680). Set `"pictures": false` in `feeds.json` to leave them out. An issue holds up to 15 MB of pictures and 30 per article, so it still fits in an email. If any are left out, the line under the headline says how many.
 Reader comments, author bios and sign-up boxes are removed first (`prune.go`). Stories whose page says it is subscriber-only are kept if the free part is long enough, and marked "free preview only".
 Stories that were already sent to the Kindle are not used again.
 
@@ -28,6 +28,13 @@ A feed with `mail` instead of `url` is read from the Gmail account in `SMTP_USER
 ## Skipping paid stories
 
 `"free_only": true` on a feed skips stories whose page says they are for subscribers only, and the next one takes the slot. If the page can't be read, the story is skipped too, because the feed alone doesn't say which are paid. Noahpinion uses it.
+
+## Choosing which posts a feed gives
+
+- `"only_categories": ["Articles"]` keeps only posts the feed files under one of those categories. Stratechery uses it: "Articles" are its free essays. Paid updates, interviews, videos and weekly roundups are filed elsewhere.
+- `"skip_audio": true` leaves out podcast episodes, which carry a sound file in the feed.
+- `"skip_titles": ["VFYW"]` leaves out posts with one of those texts in the title.
+- `"lead_only": true` prints a newsletter's opening piece, up to its first divider line, from the feed. The Weekly Dish uses it: its Friday column is in the free part, followed by podcast notes, the window contest and paid sections. A post with no divider is printed only if it is free to read.
 
 ## Send it every morning
 
