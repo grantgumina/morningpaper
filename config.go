@@ -15,6 +15,8 @@ type Feed struct {
 	FeedOnly bool `json:"feed_only"`
 	// Mail, set instead of url, reads a newsletter from the sender's mailbox.
 	Mail *MailFeed `json:"mail"`
+	// FreeOnly skips stories whose page says they are for subscribers only.
+	FreeOnly bool `json:"free_only"`
 }
 
 // Link is a single story to print, for pages that no feed carries any more.

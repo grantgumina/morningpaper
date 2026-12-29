@@ -25,6 +25,10 @@ A feed with `mail` instead of `url` is read from the Gmail account in `SMTP_USER
 
 `from` is the exact sender, `subject` is how the subject has to start, and `skip` leaves out subjects that start with it. You have to be subscribed to the newsletter with that account. An app password can open the whole mailbox, but only messages that match are downloaded, and the mailbox is opened read-only, so nothing is marked read, moved or deleted. It looks in all mail and in the trash. A message counts only if Gmail confirmed its sender (DMARC). Pictures and the footer are left out. If the mailbox can't be read, the paper goes out without the newsletter. `IMAP_HOST` changes the server from `imap.gmail.com:993`.
 
+## Skipping paid stories
+
+`"free_only": true` on a feed skips stories whose page says they are for subscribers only, and the next one takes the slot. If the page can't be read, the story is skipped too, because the feed alone doesn't say which are paid. Noahpinion uses it.
+
 ## Send it every morning
 
 Every push to `main` is tested, built and published as `ghcr.io/grantgumina/morningpaper` by `.github/workflows/image.yml`.

@@ -22,7 +22,7 @@
       { "name": "Clouded Judgement", "url": "https://cloudedjudgement.substack.com/feed" } ] },
     { "name": "Economics", "feeds": [
       { "name": "Money Stuff", "mail": { "from": "noreply@news.bloomberg.com", "subject": "Money Stuff:", "skip": "Money Stuff: The Podcast" } },
-      { "name": "Noahpinion", "url": "https://www.noahpinion.blog/feed" } ] },
+      { "name": "Noahpinion", "url": "https://www.noahpinion.blog/feed", "free_only": true } ] },
     { "name": "Cycling", "feeds": [
       { "name": "The Inner Ring", "url": "https://inrng.com/feed/" },
       { "name": "BIKEPACKING.com", "url": "https://bikepacking.com/feed/" } ] }
