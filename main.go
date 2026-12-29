@@ -142,8 +142,8 @@ func (f *Fetcher) queues(ctx context.Context, cfg Config, now time.Time) [][]Sto
 	return qs
 }
 
-// main.go -> inside the collect function
-
+// collect takes one story from each section in turn until the paper is full.
+// When a story can't be used, the next one in the same section takes its place.
 func collect(ctx context.Context, f *Fetcher, cfg Config, qs [][]Story) []Article {
 	bySection := make([][]Article, len(qs))
 	for i, s := range cfg.Sections {
@@ -183,8 +183,36 @@ func collect(ctx context.Context, f *Fetcher, cfg Config, qs [][]Story) []Articl
 			qs[i] = nil
 		}
 	}
+	n := 0
+	for progress := true; progress && n < cfg.Articles; {
+		progress = false
+		for i := range qs {
+			for len(qs[i]) > 0 && n < cfg.Articles {
+				s := qs[i][0]
+				qs[i] = qs[i][1:]
+				a, err := f.Article(ctx, s, cfg.MinWords)
+				if err != nil {
+					log.Printf("skipped: %s: %v", s.Title, err)
+					continue
+				}
+				from := ""
+				if !a.Archived.IsZero() {
+					from = ", archived " + a.Archived.Format("2006-01-02")
+				}
+				log.Printf("kept: [%s] %s (%d words, %d pictures, %d left out%s)", s.Section, s.Title, a.Words, len(a.Pics), a.LeftOut, from)
+				bySection[i] = append(bySection[i], a)
+				n++
+				progress = true
+				break
+			}
+		}
+	}
+	var out []Article
+	for _, as := range bySection {
+		out = append(out, as...)
+	}
+	return out
 }
-    // ... (rest of the collect function remains unchanged)
 
 func interleave(lists [][]Story) []Story {
 	var out []Story
