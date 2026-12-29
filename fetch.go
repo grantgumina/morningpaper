@@ -99,6 +99,7 @@ type Story struct {
 	Wanted                                time.Time // which archived copy a listed link asks for; not a publication date
 	FeedHTML                              string
 	Summary                               string // the feed's own short description
+	FeedOnly                              bool   // use FeedHTML and request nothing else from the site
 }
 
 func (f *Fetcher) Feed(ctx context.Context, section string, feed Feed, oldest time.Time) ([]Story, error) {
@@ -112,7 +113,7 @@ func (f *Fetcher) Feed(ctx context.Context, section string, feed Feed, oldest ti
 	}
 	var out []Story
 	for _, it := range parsed.Items {
-		s := Story{Section: section, Source: feed.Name, Title: cleanText(it.Title), URL: strings.TrimSpace(it.Link), FeedHTML: it.Content, Summary: plainText(it.Description)}
+		s := Story{Section: section, Source: feed.Name, Title: cleanText(it.Title), URL: strings.TrimSpace(it.Link), FeedHTML: it.Content, Summary: plainText(it.Description), FeedOnly: feed.FeedOnly}
 		if it.PublishedParsed != nil {
 			s.Published = *it.PublishedParsed
 		} else if it.UpdatedParsed != nil {
@@ -159,13 +160,16 @@ func (f *Fetcher) Article(ctx context.Context, s Story, minWords int) (Article, 
 	if err != nil {
 		return a, err
 	}
-	if f.pictures {
+	if f.pictures && !s.FeedOnly {
 		f.addPictures(ctx, &a)
 	}
 	return a, nil
 }
 
 func (f *Fetcher) text(ctx context.Context, s Story, minWords int) (Article, error) {
+	if s.FeedOnly {
+		return f.feedText(s, minWords)
+	}
 	a, err := f.page(ctx, s, s.URL, minWords)
 	if gone(err) || err == nil && f.preferArchived && !a.Preview {
 		old, e := f.archived(ctx, s, minWords)
@@ -179,17 +183,28 @@ func (f *Fetcher) text(ctx context.Context, s Story, minWords int) (Article, err
 	if err == nil {
 		return a, nil
 	}
-	if s.FeedHTML != "" {
-		if doc, e := html.Parse(strings.NewReader(s.FeedHTML)); e == nil {
-			base, _ := url.Parse(s.URL)
-			left := pictures(doc)
-			body, words, srcs := render(doc, base, s.Title, f.pictures)
-			if words >= minWords {
-				return Article{Story: s, Body: body, Words: words, LeftOut: left, srcs: srcs}, nil
-			}
-		}
+	if a, e := f.feedText(s, minWords); e == nil {
+		return a, nil
 	}
 	return Article{}, err
+}
+
+// feedText cleans the text the feed itself carried.
+func (f *Fetcher) feedText(s Story, minWords int) (Article, error) {
+	doc, err := html.Parse(strings.NewReader(s.FeedHTML))
+	if err != nil {
+		return Article{}, err
+	}
+	base, err := url.Parse(s.URL)
+	if err != nil {
+		return Article{}, err
+	}
+	left := pictures(doc)
+	body, words, srcs := render(doc, base, s.Title, f.pictures && !s.FeedOnly)
+	if words < minWords {
+		return Article{}, fmt.Errorf("feed text too short (%d words)", words)
+	}
+	return Article{Story: s, Body: body, Words: words, LeftOut: left, srcs: srcs}, nil
 }
 
 // page reads the story from addr, which is its own address or an archived copy.

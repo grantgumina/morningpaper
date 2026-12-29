@@ -17,6 +17,10 @@ Stories that were already sent to the Kindle are not used again.
 
 A section with `"headlines": 15` prints up to 15 headlines from the last two days, with the summaries from its feeds, on one page. Nothing is downloaded from the articles themselves, so it suits subscription sites such as WSJ and NYT. These pages don't count towards `articles`.
 
+## Feeds that carry whole stories
+
+`"feed_only": true` on a feed prints the text in the feed and never opens the story's page or its pictures. Blocks and Files uses it: its feed has the full stories, but its pages turn bots away.
+
 ## Send it every morning
 
 Every push to `main` is tested, built and published as `ghcr.io/grantgumina/morningpaper` by `.github/workflows/image.yml`.
