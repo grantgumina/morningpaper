@@ -24,6 +24,7 @@ blockquote { margin: 0.8em 1.2em; font-style: italic; }
 table { border-collapse: collapse; font-size: 0.8em; margin: 0.8em 0; }
 td, th { border: 1px solid #888; padding: 0.2em 0.4em; text-align: left; vertical-align: top; }
 .kicker { font-size: 0.8em; margin: 0; text-transform: uppercase; letter-spacing: 0.08em; }
+.source { font-weight: bold; margin: 0 0 0.2em; }
 .meta { font-size: 0.85em; margin: 0 0 1.4em; }
 .end { font-size: 0.85em; margin-top: 1.6em; border-top: 1px solid #888; padding-top: 0.6em; }
 .masthead { text-align: center; font-size: 2em; margin: 0.4em 0 0; }
@@ -102,7 +103,6 @@ func articlePage(a Article, loc *time.Location) string {
 	if a.Byline != "" {
 		meta = append(meta, a.Byline)
 	}
-	meta = append(meta, a.Source)
 	if !a.Published.IsZero() {
 		meta = append(meta, day(a.Published, loc))
 	}
@@ -119,7 +119,7 @@ func articlePage(a Article, loc *time.Location) string {
 		meta = append(meta, "free preview only")
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "<p class=\"kicker\">%s</p>\n<h1>%s</h1>\n<p class=\"meta\">%s</p>\n%s", esc(a.Section), esc(a.Title), esc(strings.Join(meta, " · ")), a.Body)
+	fmt.Fprintf(&b, "<p class=\"kicker\">%s</p>\n<h1>%s</h1>\n<p class=\"source\">From %s</p>\n<p class=\"meta\">%s</p>\n%s", esc(a.Section), esc(a.Title), esc(a.Source), esc(strings.Join(meta, " · ")), a.Body)
 	var links []string
 	if u := safeURL(a.URL); u != "" {
 		links = append(links, `<a href="`+esc(u)+`">Read the original</a>`)
