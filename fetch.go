@@ -99,10 +99,19 @@ type Story struct {
 	Published                             time.Time
 	Wanted                                time.Time // which archived copy a listed link asks for; not a publication date
 	FeedHTML                              string
-	FeedOnly                              bool // use FeedHTML and request nothing else from the site
-	FreeOnly                              bool // skip the story if its page is subscriber-only
-	Lead                                  bool // FeedHTML is a whole opening piece; print that and not the page
-	Favorite                              bool // print it before stories from other feeds
+	FeedOnly                              bool   // use FeedHTML and request nothing else from the site
+	FreeOnly                              bool   // skip the story if its page is subscriber-only
+	Lead                                  bool   // FeedHTML is a whole opening piece; print that and not the page
+	Favorite                              bool   // print it before stories from other feeds
+	Paper                                 string // file name, for a waiting article (see papers.go)
+}
+
+// key is how the log of sent issues remembers a story.
+func (s Story) key() string {
+	if s.Paper != "" {
+		return "paper:" + s.Paper
+	}
+	return storyKey(s.URL)
 }
 
 func (f *Fetcher) Feed(ctx context.Context, section string, feed Feed, oldest time.Time) ([]Story, error) {
@@ -225,8 +234,9 @@ type Article struct {
 	LeftOut               int // pictures that were left out
 	Pics                  []Pic
 	srcs                  []string
-	Archived              time.Time // when the archived copy was saved, if one was used
-	Preview               bool      // the site shows only the start to non-subscribers
+	embedded              map[string][]byte // pictures that came inside the article, by their place in srcs
+	Archived              time.Time         // when the archived copy was saved, if one was used
+	Preview               bool              // the site shows only the start to non-subscribers
 }
 
 func (a Article) Minutes() int { return max(1, (a.Words+115)/230) }
