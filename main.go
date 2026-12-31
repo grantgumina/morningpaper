@@ -81,10 +81,12 @@ func build(ctx context.Context, cfg Config, out string, private bool, now time.T
 	f.sent = h.stories()
 	f.preferArchived = cfg.PreferArchived
 	f.pictures = cfg.Pictures
+	papers := f.papers(ctx, filepath.Join(out, papersFolder)) // first, so their pictures always fit
 	arts := collect(ctx, f, cfg, f.queues(ctx, cfg, now))
 	if need := min(3, cfg.Articles); len(arts) < need {
 		return "", nil, fmt.Errorf("only %d usable articles, need at least %d", len(arts), need)
 	}
+	arts = append(papers, arts...)
 	book, err := buildEPUB(cfg.Title, now, arts)
 	if err != nil {
 		return "", nil, err

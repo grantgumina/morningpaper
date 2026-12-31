@@ -36,6 +36,21 @@ A feed with `mail` instead of `url` is read from the Gmail account in `SMTP_USER
 - `"skip_titles": ["VFYW"]` leaves out posts with one of those texts in the title.
 - `"lead_only": true` prints a newsletter's opening piece, up to its first divider line, from the feed. The Weekly Dish uses it: its Friday column is in the free part, followed by podcast notes, the window contest and paid sections. A post with no divider is printed only if it is free to read.
 
+## Paper summaries and other finished articles
+
+Any `.html` file in a `papers` folder inside the issues folder (`-out`) goes into the next issue, in a "Papers" section at the front. These are extra and don't count toward `articles`. Each file is used once, by file name: `sent.json` remembers it, so files can stay where they are. To print a corrected version, save it under a new name. A file that can't be used is logged and skipped.
+
+    <title>Headline</title>
+    <meta name="source" content="SOSP 2023">                   <!-- needed; shown as "From SOSP 2023" -->
+    <meta name="url" content="https://arxiv.org/abs/2309.06180">
+    <meta name="author" content="Summary by Claude of a paper by ...">
+    <meta name="date" content="2023-09-12">
+    <meta name="description" content="Teaser for the front page.">
+    <p>Text, headings, lists and tables.</p>
+    <figure><img alt="..." src="data:image/png;base64,..."><figcaption>...</figcaption></figure>
+
+Pictures have to be inside the file as `data:` addresses. Nothing is downloaded for these articles.
+
 ## Send it every morning
 
 Every push to `main` is tested, built and published as `ghcr.io/grantgumina/morningpaper` by `.github/workflows/image.yml`.

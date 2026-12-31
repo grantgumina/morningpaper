@@ -97,6 +97,10 @@ func (f *Fetcher) addPictures(ctx context.Context, a *Article) {
 			slots <- struct{}{}
 			defer func() { <-slots }()
 			src := a.srcs[n]
+			if b, ok := a.embedded[src]; ok {
+				got[n], errs[n] = grayJPEG(b)
+				return
+			}
 			if !a.Archived.IsZero() { // the original file may be gone or changed too
 				src = "https://web.archive.org/web/" + a.Archived.Format("20060102150405") + "im_/" + src
 			}
